@@ -1,7 +1,17 @@
 import { type ExtractMapping } from 'objwalk'
-import { type Entity } from './classes/Entity'
 
-export type EntityBehavior<Definition> = Definition extends Entity<{}, infer Behavior> ? Behavior : never
+export type EntityItem<Row, Behavior = {}> = Row &
+  Behavior &
+  State<Row> &
+  ('belongsTo' extends keyof Row | keyof Behavior ? {} : Ownership<Row>) &
+  ('normalize' extends keyof Row | keyof Behavior
+    ? {}
+    : { normalize(mapping: ExtractMapping): Record<string, unknown> })
+
+export type EntityContext<Row> = State<Row> & { readonly row: Readonly<Row> }
+export type EntityFactory<Row, Behavior> = (
+  context: EntityContext<Row>
+) => Behavior & ThisType<EntityItem<Row, Behavior>>
 
 export type Key = string | number | boolean | bigint | symbol
 export type PathValue<Row, Path> = Path extends keyof Row

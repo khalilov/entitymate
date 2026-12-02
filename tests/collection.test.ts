@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { collection, entity } from '../src'
 import { Collection } from '../src/classes/Collection'
-import { Entity } from '../src/classes/Entity'
 
 describe('collection', () => {
   it('uses sortBy criteria in declaration order for map and each', () => {
@@ -172,12 +171,11 @@ describe('collection', () => {
         { userId: 'u1', name: 'Ada', meta: { rank: 1 } },
         { userId: 'u2', name: 'Grace', meta: { rank: 2 } },
       ],
-      ({ row }) =>
-        entity({
-          get label() {
-            return `${row.name}:${row.meta.rank}`
-          },
-        })
+      ({ row }) => ({
+        get label() {
+          return `${row.name}:${row.meta.rank}`
+        },
+      })
     )
     const [first] = records.rows
     const normalized = first.normalize({
@@ -188,7 +186,7 @@ describe('collection', () => {
       fallback: ['absent', 'name'],
     })
     const byUser = records.normalize('userId', { name: 'name', label: 'label' })
-    const custom = collection([{ userId: 'u3' }], () => entity({ normalize: () => ({ custom: true }) }))
+    const custom = collection([{ userId: 'u3' }], () => ({ normalize: () => ({ custom: true }) }))
 
     expect(normalized).toEqual({
       id: 'u1',
@@ -267,7 +265,7 @@ describe('collection', () => {
   it('matches all own paths against live data and preserves custom predicates', () => {
     const records = collection([{ id: 'a', owner: null, cargo: [{ count: 0 }], pending: false }])
     const item = records.require('a')
-    const custom = collection([{ id: 'b' }], () => entity({ belongsTo: (owner: string) => owner === 'custom' }))
+    const custom = collection([{ id: 'b' }], () => ({ belongsTo: (owner: string) => owner === 'custom' }))
 
     expect(item.belongsTo({ _id: 'a', owner: null, 'cargo[0].count': 0, pending: false })).toBe(true)
     expect(item.belongsTo({ id: 'wrong', owner: null })).toBe(false)
@@ -419,12 +417,11 @@ describe('collection', () => {
     const meta = { label: 'Category' }
     const records = collection(
       [input],
-      ({ relations, meta }) =>
-        entity({
-          get category() {
-            return `${meta.label}: ${relations.related.get('category')?.name}`
-          },
-        }),
+      ({ relations, meta }) => ({
+        get category() {
+          return `${meta.label}: ${relations.related.get('category')?.name}`
+        },
+      }),
       { relations: { related }, meta }
     )
     const [product] = records.rows
@@ -523,18 +520,212 @@ it('supports direct construction, subclassing, and factory shortcuts', () => {
 
   const input = { id: 'a', price: 1 }
   const products = new Products([input])
-  const definition = entity({
+  const definition = {
     get label() {
       return 'product'
     },
-  })
+  }
   const enhanced = collection([{ id: 'b' }], () => definition)
 
   expect(enhanced).toBeInstanceOf(Collection)
-  expect(definition).toBeInstanceOf(Entity)
   expect(enhanced.require('b').label).toBe('product')
   expect(products.update('a', { price: 2 })).toBe(input)
   expect(products.subtotal).toBe(2)
   expect(products.rollback('a')).toBe(input)
   expect(products.subtotal).toBe(1)
+})
+
+describe('standalone entity', () => {
+  it('preserves data identity, lazy descriptors, receiver and external reads', () => {
+    const source = { count: 10 }
+    const token = Symbol('token')
+    const row = { label: 'inventory' }
+    let reads = 0
+    const inventory = entity(row, ({ row }) => ({
+      get count() {
+        reads += 1
+        return source.count
+      },
+      set count(value: number) {
+        source.count = value
+      },
+      [token]: 'inventory',
+      readCount() {
+        return `${this.label}:${this.count}`
+      },
+      get caption() {
+        return row.label
+      },
+    }))
+    const current = inventory._current
+
+    expect(inventory).toBe(row)
+    expect(reads).toBe(0)
+    expect(inventory.readCount()).toBe('inventory:10')
+    inventory.count = 20
+    expect(source.count).toBe(20)
+    source.count = 30
+    expect(inventory.count).toBe(30)
+    expect(inventory[token]).toBe('inventory')
+    expect(inventory.caption).toBe('inventory')
+    expect(Object.keys(inventory)).toEqual(['label'])
+    expect(JSON.parse(JSON.stringify(inventory))).toEqual({ label: 'inventory' })
+    expect(current).toEqual({ label: 'inventory' })
+    expect(inventory._raw).toEqual(current)
+    expect(inventory._previous).toBeUndefined()
+    Reflect.set(current, 'label', 'copy')
+    expect(inventory.label).toBe('inventory')
+    expect(inventory.belongsTo({ label: 'inventory' })).toBe(true)
+    expect(inventory.normalize({ count: 'count' })).toEqual({ count: 30 })
+  })
+
+  it('normalizes live nested entities without including behavior in snapshots', () => {
+    const source = { count: 10 }
+    const inventory = entity({}, () => ({
+      get count() {
+        return source.count
+      },
+    }))
+    const records = collection([{ id: 'a', inventory: [] }], () => ({ effectiveInventory: inventory }))
+
+    expect(records.normalize('id', { count: 'effectiveInventory.count' }).a.count).toBe(10)
+    expect(records.normalize('id', { inventory: 'effectiveInventory' }).a.inventory).toBe(inventory)
+    source.count = 20
+    expect(records.normalize('id', { count: 'effectiveInventory.count' }).a.count).toBe(20)
+    expect(records.require('a')._current).toEqual({ id: 'a', inventory: [] })
+  })
+
+  it('shares standalone state with the collection and preserves class receivers', () => {
+    class Product {
+      #offset = 1
+
+      constructor(
+        public id: string,
+        public count: number
+      ) {}
+
+      get total() {
+        return this.count + this.#offset
+      }
+    }
+
+    const row = new Product('a', 1)
+    const product = entity(row, ({ row, _raw }) => ({
+      get label() {
+        return `${row.count}:${_raw.count}`
+      },
+    }))
+    const records = collection([product], undefined, { cacheBy: { count: { unique: true } } })
+    const other = collection<typeof product>([])
+
+    expect(records.require('a')).toBe(product)
+    expect(product).toBeInstanceOf(Product)
+    expect(product.total).toBe(2)
+    expect(() => other.add(product)).toThrow('another collection')
+    records.update('a', { count: 3 })
+    expect(product.total).toBe(4)
+    expect(product.label).toBe('3:1')
+    expect(product._current).toEqual({ id: 'a', count: 3 })
+    expect(records.getBy('count', 3)).toBe(product)
+    expect(records.rollback('a')).toBe(product)
+    expect(product.label).toBe('1:1')
+    records.remove('a')
+    expect(records.add(product)).toBe(product)
+  })
+
+  it('keeps standalone state intact when collection attachment fails', () => {
+    const product = entity({ id: 'a', code: 'taken' }, ({ row }) => ({
+      get label() {
+        return row.code
+      },
+    }))
+    let calls = 0
+    const records = collection(
+      [{ id: 'b', code: 'taken' }],
+      () => {
+        calls += 1
+
+        return {}
+      },
+      { cacheBy: { code: { unique: true } } }
+    )
+
+    expect(() => records.add(product)).toThrow('Duplicate index key')
+    expect(product).not.toHaveProperty('_id')
+    expect(product._current).toEqual({ id: 'a', code: 'taken' })
+    expect(product.label).toBe('taken')
+    expect(calls).toBe(1)
+    records.remove('b')
+    expect(records.add(product)).toBe(product)
+    expect(calls).toBe(1)
+    expect(records.snapshot().a).toEqual({ id: 'a', code: 'taken', _id: 'a' })
+    records.update('a', { code: 'free' })
+    expect(product.label).toBe('free')
+    expect(product._previous).toEqual({ id: 'a', code: 'taken' })
+  })
+
+  it('rejects behavior and metadata collisions before attaching anything', () => {
+    const row = { inventory: [] }
+    const factory = () => ({
+      get label() {
+        return 'item'
+      },
+    })
+    const first = collection([{ id: 'a' }], factory)
+    const second = collection([{ id: 'b' }], factory)
+    const standalone = entity({ id: 'c' }, factory)
+
+    expect(first.require('a').label).toBe('item')
+    expect(second.require('b').label).toBe('item')
+    expect(standalone.label).toBe('item')
+    expect(() =>
+      entity(row, () => ({
+        get inventory() {
+          return []
+        },
+      }))
+    ).toThrow('conflicts with property inventory')
+    expect(row).not.toHaveProperty('_current')
+    expect(() => entity({}, () => ({ _current: {} }))).toThrow('conflicts with property _current')
+    expect(() => entity({}, () => ({ _id: 'override' }))).toThrow('conflicts with property _id')
+    expect(() => entity({ _current: {} })).toThrow('metadata conflicts')
+    expect(() => entity(standalone)).toThrow('already initialized')
+    expect(entity({ descriptors: 'data', prepare: 'data' }).descriptors).toBe('data')
+  })
+
+  it('creates behavior once per added row and keeps nested reads live through replacement and rollback', () => {
+    type Row = { id: number; inventory: { count: number }[] }
+
+    let calls = 0
+    const records = collection([] as Row[], ({ row }) => {
+      const effectiveInventory = {
+        get count() {
+          return row.inventory.reduce((total, { count }) => total + count, 0)
+        },
+        get items() {
+          return row.inventory
+        },
+      }
+
+      calls += 1
+
+      return { effectiveInventory }
+    })
+    const first = records.add({ id: 1, inventory: [{ count: 2 }] })
+    const second = records.add({ id: 2, inventory: [] })
+    const { effectiveInventory, _id } = first
+
+    expect(calls).toBe(2)
+    expect(first._id).not.toBe('1')
+    expect(second.effectiveInventory).not.toBe(effectiveInventory)
+    records.update(_id, 'inventory[0].count', 3)
+    expect(effectiveInventory.count).toBe(3)
+    records.rollback(_id)
+    expect(effectiveInventory.count).toBe(2)
+    records.set([Object.assign({ id: 1, inventory: [{ count: 5 }] }, { _id })])
+    expect(records.require(_id).effectiveInventory).toBe(effectiveInventory)
+    expect(effectiveInventory.count).toBe(5)
+    expect(first._previous).toBeUndefined()
+    expect(calls).toBe(2)
+  })
 })

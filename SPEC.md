@@ -16,7 +16,7 @@ Movement command FIFOs, render queues, and snapshot buffers have their own order
 
 The package exports the `collection` and `entity` factories. The collection owns order, indexes, and loading. Each entity stores snapshots and prepares record changes. The collection applies those changes after checking the indexes.
 
-`collection(rows, behavior?, options?)` accepts plain objects and class instances and preserves their identity and prototypes. The second argument is a behavior factory with a typed context. Pass `undefined` for behavior when supplying options alone. `entity({...})` preserves method and getter descriptors. `EntityBehavior<ReturnType<typeof factory>>` extracts the behavior type from the factory result. `options.methods` adds collection methods, `config` holds application settings, and `relations` supplies other collection instances. The collection passes `meta` by reference to the context. Use it for application metadata such as UI settings. It defaults to `undefined`.
+`collection(rows, behavior?, options?)` accepts plain objects and class instances and preserves their identity and prototypes. The second argument is a behavior factory with a typed context. Pass `undefined` for behavior when supplying options alone. `entity(data, factory?)` creates an entity from real data. Both factories return ordinary behavior objects, preserving method and getter descriptors without evaluating getters. Use `ReturnType<typeof factory>` for the behavior type. Collection creation uses one state owner per row; no temporary Entity is created for descriptors. `options.methods` adds collection methods, `config` holds application settings, and `relations` supplies other collection instances. The collection passes `meta` by reference to the context. Use it for application metadata such as UI settings. It defaults to `undefined`.
 
 The collection uses a string `_id` if present, falls back to a string `id`, then generates an ID with Nano ID. It defines `_id` on the original object as an own, enumerable, non-writable property. Persist the snapshot and key as `{ ...item._current, _id: item._id }`. `get`, `require`, `update`, `rollback`, and `remove` use `_id`. `add` rejects duplicates. `upsert` updates a matching record in place or appends a new one. `set` reconciles by key, sets the new order, and preserves matching instances.
 
@@ -38,9 +38,41 @@ Input arrays must be dense. Collection creation, `set`, and loading reject dupli
 
 `normalize(mapping)` on an entity builds a new object with the Objwalk `extract` contract: each destination key maps to a source path or an ordered list of fallback paths. A direct path that resolves to `undefined` still writes its destination key. `normalize(path, mapping)` on a collection applies the mapping to each live entity and returns a null-prototype dictionary keyed by the string value at `path`; it throws when that value is not a string, and later records overwrite earlier ones with the same key. Normalization is not cached because getters can read relations. A behavior or row property named `normalize` takes precedence over the built-in entity method.
 
+## Standalone entities and behavior factories
+
+`entity(data, factory?)` preserves the input object's identity and prototype. Its factory receives a typed
+`{ row, _raw, _current, _previous }` context and returns a plain behavior object. The returned entity exposes data,
+behavior, snapshots, `belongsTo`, and `normalize`. There are no standalone update or rollback methods.
+`row` is a stable live reference typed as readonly. Snapshot getters return copies; reading `_current` is not a live view.
+
+`collection(rows, factory?, options?)` invokes its factory once per new plain row, including insertion through
+`add`, `set`, `upsert`, or `load`. It receives the existing collection context, including `relations`, `meta`, `_id`,
+and `collection`. Matching replacements update data on the existing entity without recreating behavior.
+Without a factory, the collection still tracks snapshots, indexes and identity but adds no domain behavior.
+
+Factories return descriptors directly; the previous `context => entity(behavior)` form is no longer supported.
+`EntityBehavior` is removed; use `ReturnType<typeof factory>` for a plain behavior factory.
+
+Behavior and metadata are non-enumerable on the public data object in both forms. Data fields retain their
+enumerability. Ordinary behavior methods and getters use the public data object as `this`; arrows retain lexical
+`this`, and extracted methods are not bound automatically. Data, inherited members and reserved metadata cannot be
+shadowed. Custom `belongsTo` and `normalize` remain supported. Internal state-owner method names do not reserve
+names on the public object. All attachment conflicts are checked before properties are installed.
+
+A standalone entity can be inserted into a collection. The existing state owner, snapshots, behavior and identity
+are reused; the collection factory is skipped. `_id` is assigned on insertion using the normal key rules.
+An entity cannot be initialized twice or attached to a different writable collection. Removal permits reinsertion
+into the same collection. Derived views reference source entities without attaching them.
+
+Nested computed entities or ordinary getter objects belong in behavior, outside saved data. A computed entity with
+empty data has empty snapshots; reading another row does not transfer state ownership. Changes to that row must go
+through its owning collection. Parent updates and rollback remain visible to getters reading the live row, but do
+not create history in the nested object. There is no cascading rollback or automatic relation-change notification.
+Normalization reads nested fields and getters directly; it does not depend on enumerability or snapshot data.
+
 ## Record state
 
-- `_raw` is the snapshot from first insertion. `_current` is the current snapshot. `_previous` is the snapshot from before the last successful `update` or `upsert`.
+- `_raw` is the snapshot from entity creation (first insertion for plain rows). `_current` is the current snapshot. `_previous` is the snapshot from before the last successful `update` or `upsert`.
 - Reading a snapshot returns an independent copy of the record's own enumerable data properties. Class methods stay on the prototype and private state stays on the instance. Rollback covers record data. Record fields must support structured cloning and updates via property descriptors. The contract excludes proxies and enumerable accessors. The record must accept metadata on first insertion and belongs to one collection. `_raw`, `_current`, `_previous`, and `collection` are reserved metadata names.
 - `update` applies a shallow patch. `rollback` restores and clears the previous snapshot. `set` and successful `load` reset history for replaced records.
 - The collection checks key conflicts before changing data and indexes. Direct writes bypass history and indexes. Use collection operations to change tracked data from application methods.

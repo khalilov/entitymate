@@ -3,8 +3,9 @@ name: entitymate
 description: Use when working with Entitymate collections, cacheBy indexes, entity behavior, related collections, loading, or rollback.
 ---
 
-Use `collection(rows)` for ordered records and declare reusable domain methods in `options.methods`. For per-record getters and methods, pass `context => entity(behavior)` as the second argument and pass options third. Use `EntityBehavior<ReturnType<typeof factory>>` to infer the behavior type from a named factory. See [SPEC.md](../../SPEC.md) for exact semantics and [README.md](../../README.md) for examples.
+Use `collection(rows)` for ordered records and declare reusable domain methods in `options.methods`. For per-record getters and methods, pass `context => behavior` as the second argument and pass options third. Use `ReturnType<typeof factory>` to infer behavior from a named factory. See [SPEC.md](../../SPEC.md) for exact semantics and [README.md](../../README.md) for examples.
 
+- Use `entity(data, factory?)` for standalone entities. The factory receives `{ row, _raw, _current, _previous }` and returns ordinary behavior. The entity preserves data identity and exposes snapshots and projection methods; behavior is non-enumerable and cannot shadow data or metadata. Nested computed objects can be plain getter objects. Insert a standalone entity into a collection to reuse its state and behavior, then mutate through that collection. There are no standalone update/rollback operations. Do not call `entity` to wrap a collection factory's behavior.
 - Treat `_id` as the collection key. Preserve generated IDs on export with `{ ...item._current, _id: item._id }`. Use `set` or `load` for a full replacement that retains matching instances. Use `reorder(ids)` for an order-only change that preserves snapshots.
 - `ids` returns the frozen `_id` order for a collection or grouped view. Use it instead of `map((_item, id) => id)`.
 - Use `item.normalize(mapping)` or `collection.normalize(path, mapping)` for Objwalk `extract` projections. Missing direct paths stay as keys with `undefined`; values are live references and results are not cached. A behavior `normalize` overrides the built-in.

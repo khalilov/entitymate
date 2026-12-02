@@ -1,15 +1,14 @@
-import { collection, entity, type EntityBehavior } from '../src'
+import { collection, entity } from '../src'
 
-const behavior = () =>
-  entity({
-    get label() {
-      return 'Tools'
-    },
-    setLabel(label: string) {
-      return label.length
-    },
-  })
-const readLabel = ({ label, setLabel }: EntityBehavior<ReturnType<typeof behavior>>) => setLabel(label)
+const behavior = () => ({
+  get label() {
+    return 'Tools'
+  },
+  setLabel(label: string) {
+    return label.length
+  },
+})
+const readLabel = ({ label, setLabel }: ReturnType<typeof behavior>) => setLabel(label)
 
 readLabel(collection([{ id: 'tools' }], behavior).require('tools')).toFixed()
 
@@ -17,15 +16,14 @@ const categories = collection([{ id: 'tools', name: 'Tools' }])
 const rows = [{ sku: 'drill', details: { category: { id: 'tools' }, brand: 'Makita' } }]
 const products = collection(
   rows,
-  (context) =>
-    entity({
-      get caption() {
-        return context.meta.label.toUpperCase()
-      },
-      get category() {
-        return context.relations.categories.get(context._current.details.category.id)
-      },
-    }),
+  ({ row, meta, relations }) => ({
+    get caption() {
+      return meta.label.toUpperCase()
+    },
+    get category() {
+      return relations.categories.get(row.details.category.id)
+    },
+  }),
   {
     cacheBy: {
       sku: { unique: true },
@@ -69,3 +67,27 @@ products.getBy('sku', 1)
 
 // @ts-expect-error Field indexes are addressed by the declared path.
 products.getBy('categoryId', 'tools')
+
+const standalone = entity({ count: 2 }, ({ row }) => ({
+  ...behavior(),
+  get doubled() {
+    return row.count * 2
+  },
+  readCount() {
+    return this.count
+  },
+}))
+standalone.label.toUpperCase()
+standalone.setLabel('Tools').toFixed()
+const standaloneBehavior: ReturnType<typeof behavior> = standalone
+standaloneBehavior.label.toUpperCase()
+const nested = collection([{ id: 'nested' }], () => ({ details: standalone }))
+nested.require('nested').details.label.toUpperCase()
+
+standalone.doubled.toFixed()
+standalone.readCount().toFixed()
+standalone._current.count.toFixed()
+// @ts-expect-error Computed behavior is not snapshot data.
+standalone._current.doubled
+// @ts-expect-error Behavior is a factory, not a descriptor container.
+entity({}, { count: 1 })

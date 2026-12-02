@@ -79,7 +79,7 @@ record and `clear` empties the collection.
 `update` applies a shallow patch and updates the indexes. `rollback` undoes one successful update or upsert. Both keep
 the instance alive. The record exposes three snapshots:
 
-- `_raw` holds the data captured when the record first joined the collection.
+- `_raw` holds the data captured when the entity was created (on insertion for plain rows).
 - `_current` holds the current data.
 - `_previous` holds the data before the last undoable change, if there is one.
 
@@ -114,51 +114,89 @@ string, and later records overwrite earlier ones with the same key. Values are l
 cached because getters can read related collections. A behavior or row property named `normalize` overrides the
 built-in entity method.
 
-## Add behavior and relations
+## Standalone entities
 
-Use `collection(rows, behavior, options)` to add entity behavior. Pass `undefined` for behavior when you only need
-options. `relations` supplies related collections, and `meta` supplies application metadata such as UI labels. Both are
-available directly in the entity context and on the collection.
+`entity(data, factory?)` adds behavior to the original data object and preserves its identity and prototype.
+The factory receives `{ row, _raw, _current, _previous }` and returns an ordinary object of getters, setters and methods.
+Getters are not evaluated during construction. Without a factory, only snapshot and projection methods are added.
 
 ```ts
 import { collection, entity } from 'entitymate'
 
+const source = { count: 10 }
+const inventory = entity({ name: 'cargo' }, ({ row }) => ({
+  get count() {
+    return source.count
+  },
+  get label() {
+    return `${row.name}: ${this.count}`
+  },
+}))
+const objects = collection([{ id: 'a', inventory: [] }], () => ({ effectiveInventory: inventory }))
+
+inventory.count // 10
+objects.normalize('id', { count: 'effectiveInventory.count' })
+inventory._current // { name: 'cargo' }
+```
+
+Data remains enumerable; behavior and metadata are non-enumerable in both standalone and collection entities.
+Use `normalize` to project computed values and `_current` for saved data. Behavior cannot shadow data or reserved
+metadata. `this` in a behavior method or getter is the original data object. Arrow functions keep lexical `this`.
+
+A standalone entity can join a collection with `collection([item])` or `items.add(item)`. Its state and behavior are
+reused, and its `_id` is assigned on insertion. The collection factory is skipped for an already-created entity.
+Use collection `update` and `rollback` after insertion; standalone mutation operations are not part of this API.
+An entity belongs to one collection; removal permits reinsertion into that same collection.
+
+A nested computed object can also be an ordinary object with getters. It reads its owner's live data through a
+closure and has no separate history. Route changes through the collection that owns the data. A getter should read
+`row.inventory` each time rather than capture an array that an update can replace. Do not put domain entities or
+resources into saved row fields; keep them in behavior.
+
+## Add behavior and relations
+
+Use `collection(rows, behavior, options)` to add entity behavior. Pass `undefined` for behavior when you only need
+options. `relations` supplies related collections, and `meta` supplies application metadata such as UI labels. Both are
+available directly in the collection factory context and on the collection. The factory runs once per new row,
+including rows inserted through `add`, `set` or `load`. Updates and matching replacements retain the behavior.
+Without a factory, rows retain their data and receive only built-in metadata and methods.
+
+```ts
+import { collection } from 'entitymate'
+
 const categories = collection([{ id: 'tools', name: 'Tools' }])
 const products = collection(
   [{ id: 'drill', categoryId: 'tools' }],
-  ({ row, relations, meta }) =>
-    entity({
-      get categoryLabel() {
-        const name = relations.categories.get(row.categoryId)?.name
+  ({ row, relations, meta }) => ({
+    get categoryLabel() {
+      const { name } = relations.categories.get(row.categoryId) ?? {}
 
-        return name === undefined ? undefined : `${meta.categoryPrefix}: ${name}`
-      },
-    }),
+      return name === undefined ? undefined : `${meta.categoryPrefix}: ${name}`
+    },
+  }),
   { relations: { categories }, meta: { categoryPrefix: 'Category' } }
 )
 
 products.require('drill').categoryLabel // 'Category: Tools'
 ```
 
-Use `options.methods` for collection methods and getters. Use `EntityBehavior<ReturnType<typeof factory>>` when a type
-needs just the methods and getters returned by a named behavior factory.
+Use `options.methods` for collection methods and getters. Use `ReturnType<typeof factory>` when a type
+needs the behavior returned by a named factory. Each factory returns a plain behavior object, not an `entity()` result.
 
 ### Apply a domain change with one patch
 
 ```ts
-import { collection, entity } from 'entitymate'
+import { collection } from 'entitymate'
 
 type Status = 'pending' | 'completed' | 'cancelled'
 type Operation = { id: string; status: Status; reservedHexIds: string[] }
 
 const rows: Operation[] = [{ id: 'build', status: 'pending', reservedHexIds: ['a1'] }]
-const operations = collection(rows, ({ _id, collection }) =>
-  entity({
-    transition(status: Exclude<Status, 'pending'>) {
-      collection.update(_id, { status, reservedHexIds: [] })
-    },
-  })
-)
+const operations = collection(rows, ({ _id, collection }) => ({
+  transition(status: Exclude<Status, 'pending'>) {
+    collection.update(_id, { status, reservedHexIds: [] })
+  },
+}))
 
 operations.require('build').transition('completed')
 operations.rollback('build') // Restores both status and reservations.
@@ -169,12 +207,12 @@ operations.rollback('build') // Restores both status and reservations.
 A toast can store its message in the row and hold the DOM node in the behavior closure.
 
 ```ts
-import { collection, entity } from 'entitymate'
+import { collection } from 'entitymate'
 
 const toasts = collection([{ id: 'saved', message: 'Saved' }], ({ row }) => {
   let node: HTMLElement | undefined
 
-  return entity({
+  return {
     show(container: HTMLElement) {
       if (node === undefined) {
         node = document.createElement('div')
@@ -186,7 +224,7 @@ const toasts = collection([{ id: 'saved', message: 'Saved' }], ({ row }) => {
       node?.remove()
       node = undefined
     },
-  })
+  }
 })
 
 toasts.require('saved').show(document.body)

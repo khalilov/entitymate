@@ -72,7 +72,7 @@ export type BehaviorFactory<
         }
       }
   >
-) => Entity<{}, Behavior>
+) => Behavior & ThisType<Item<Row, Behavior>>
 
 export class Collection<
   Row extends object,
@@ -91,7 +91,6 @@ export class Collection<
   private readonly _behavior?: BehaviorFactory<Row, Links, Config, Args, Behavior, Meta>
   private readonly _definitions: [string, Index<Row>][]
   private readonly _unique = new Set<string>()
-  private readonly _attached = new WeakMap<Row, Entity<Row>>()
   private readonly _subscriptions: (() => void)[] = []
   private readonly _listeners = new Set<() => void>()
   private readonly _view = createView(() => this.rows)
@@ -123,6 +122,7 @@ export class Collection<
     this._ready = load === undefined || rows.length > 0
     this._dirty = derive !== undefined
     this._definitions = []
+
     each(
       definitions,
       (name, definition) => {
@@ -613,7 +613,7 @@ export class Collection<
   }
 
   private _entityFor(row: Row) {
-    const state = this._attached.get(row)
+    const state = Entity.get(row)
 
     if (state !== undefined) {
       return state
@@ -623,7 +623,7 @@ export class Collection<
   }
 
   private _prepareEntry(row: Row, id: string, order: number) {
-    const detached = this._attached.get(row)
+    const detached = Entity.get(row)
     const entry: Entry<Row, Behavior> = { item: row as Item<Row, Behavior>, order, keys: this._keysOf(row) }
 
     if (detached === undefined) {
@@ -644,19 +644,13 @@ export class Collection<
         relations: this.relations,
         meta: this.meta,
       }
-      const descriptors = this._behavior?.(context).descriptors ?? {}
+      const descriptors = Object.getOwnPropertyDescriptors(this._behavior?.(context) ?? {})
       const apply = state.prepareAttachment(id, this, descriptors)
 
-      return {
-        entry,
-        apply: () => {
-          apply()
-          this._attached.set(row, state)
-        },
-      }
+      return { entry, apply }
     }
 
-    return { entry, apply: undefined }
+    return { entry, apply: detached.prepareAttachment(id, this, {}) }
   }
 
   private _replace(incoming: readonly Row[]) {

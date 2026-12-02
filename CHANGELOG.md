@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0]
+
+### Changed
+
+- **Breaking:** Collection behavior factories return ordinary behavior objects instead of `entity(behavior)` descriptor containers. Each new record has one state owner.
+- **Breaking:** The standalone factory is now `entity(data, factory?)`, preserves input identity and prototypes, and exposes data, behavior, snapshots and projection methods directly. Existing standalone entities retain state and behavior when inserted into a collection.
+- **Breaking:** Removed `EntityBehavior`; use `ReturnType<typeof factory>` for plain behavior factories.
+- Behavior and metadata are non-enumerable in both standalone and collection entities. Normalization reads live nested getters; snapshots and JSON of an entity contain data rather than behavior.
+- Behavior cannot shadow data or reserved metadata. Internal state-owner method names no longer reserve public row names.
+
 ## [0.5.0]
 
 ### Added

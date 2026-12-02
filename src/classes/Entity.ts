@@ -7,20 +7,25 @@ import { type State } from '../types'
 type EntityChange<Row> = { readonly next: Row; readonly history: boolean } | { readonly patch: Partial<Row> }
 export type PreparedChange<Row> = { readonly current: Row; apply(): void }
 
-export class Entity<Row extends object, Behavior extends object = {}> implements State<Row> {
-  readonly descriptors: { [Key in keyof Behavior]: TypedPropertyDescriptor<Behavior[Key]> }
+export class Entity<Row extends object> implements State<Row> {
+  private static readonly _states = new WeakMap<object, Entity<object>>()
   private readonly _row: Row
   private readonly _rawSnapshot: Row
   private _currentSnapshot: Row
   private _previousSnapshot?: Row
+  private _initialized = false
+  private _collection?: object
 
-  constructor(row: Row, behavior?: Behavior) {
+  static get<Row extends object>(row: Row): Entity<Row> | undefined {
+    return Entity._states.get(row) as Entity<Row> | undefined
+  }
+
+  constructor(row: Row) {
     const raw = snapshot(row)
 
     this._row = row
     this._rawSnapshot = raw
     this._currentSnapshot = raw
-    this.descriptors = Object.getOwnPropertyDescriptors(behavior ?? {}) as typeof this.descriptors
   }
 
   get _raw() {
@@ -64,23 +69,41 @@ export class Entity<Row extends object, Behavior extends object = {}> implements
     return undefined
   }
 
-  prepareAttachment(id: string, collection: object, descriptors: PropertyDescriptorMap) {
+  prepareAttachment(id: string | undefined, collection: object | undefined, descriptors: PropertyDescriptorMap) {
     const row = this._row
-    const metadata: PropertyDescriptorMap = {
-      _id: { value: id, enumerable: true },
-      _raw: { get: () => this._raw },
-      _current: { get: () => this._current },
-      _previous: { get: () => this._previous },
-      collection: { get: () => collection },
-    }
+    const metadata: PropertyDescriptorMap = {}
 
-    for (const key of Reflect.ownKeys(descriptors)) {
-      if (key in row || Object.hasOwn(metadata, key)) {
-        throw new TypeError(`Entity behavior conflicts with property ${String(key)}`)
+    if (this._collection !== undefined) {
+      if (this._collection === collection) {
+        return () => {}
       }
 
-      Reflect.set(metadata, key, { ...Reflect.get(descriptors, key), enumerable: false })
+      throw new TypeError('Entity already belongs to another collection')
     }
+    if (this._initialized === false) {
+      metadata._raw = { get: () => this._raw }
+      metadata._current = { get: () => this._current }
+      metadata._previous = { get: () => this._previous }
+      metadata.collection = { get: () => this._collection }
+
+      for (const key of Reflect.ownKeys(descriptors)) {
+        if (key in row || key === '_id' || Object.hasOwn(metadata, key)) {
+          throw new TypeError(`Entity behavior conflicts with property ${String(key)}`)
+        }
+
+        Reflect.set(metadata, key, { ...Reflect.get(descriptors, key), enumerable: false })
+      }
+      if ('belongsTo' in row === false && Object.hasOwn(descriptors, 'belongsTo') === false) {
+        metadata.belongsTo = { value: (criteria: object) => belongsTo(row, criteria) }
+      }
+      if ('normalize' in row === false && Object.hasOwn(descriptors, 'normalize') === false) {
+        metadata.normalize = { value: (mapping: ExtractMapping) => extract(row as Record<string, unknown>, mapping) }
+      }
+    }
+    if (id !== undefined) {
+      metadata._id = { value: id, enumerable: true }
+    }
+
     for (const key of Reflect.ownKeys(metadata)) {
       const descriptor = Object.getOwnPropertyDescriptor(row, key)
 
@@ -92,13 +115,11 @@ export class Entity<Row extends object, Behavior extends object = {}> implements
       }
     }
 
-    if ('belongsTo' in row === false && Object.hasOwn(descriptors, 'belongsTo') === false) {
-      metadata.belongsTo = { value: (criteria: object) => belongsTo(row, criteria) }
+    return () => {
+      Object.defineProperties(row, metadata)
+      this._initialized = true
+      this._collection = collection
+      Entity._states.set(row, this as Entity<object>)
     }
-    if ('normalize' in row === false && Object.hasOwn(descriptors, 'normalize') === false) {
-      metadata.normalize = { value: (mapping: ExtractMapping) => extract(row as Record<string, unknown>, mapping) }
-    }
-
-    return () => Object.defineProperties(row, metadata)
   }
 }
