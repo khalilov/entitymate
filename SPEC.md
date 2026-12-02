@@ -36,6 +36,8 @@ Input arrays must be dense. Collection creation, `set`, and loading reject dupli
 
 `indexOf(id)` returns the zero-based position in `rows` or `-1` when absent. `snapshot(ids = [])` returns a null-prototype dictionary of independent current snapshots keyed by `_id`, with `_id` included in each value. An empty list selects all records. A non-empty list skips unknown IDs and uses each matching ID once.
 
+`normalize(mapping)` on an entity builds a new object with the Objwalk `extract` contract: each destination key maps to a source path or an ordered list of fallback paths. A direct path that resolves to `undefined` still writes its destination key. `normalize(path, mapping)` on a collection applies the mapping to each live entity and returns a null-prototype dictionary keyed by the string value at `path`; it throws when that value is not a string, and later records overwrite earlier ones with the same key. Normalization is not cached because getters can read relations. A behavior or row property named `normalize` takes precedence over the built-in entity method.
+
 ## Record state
 
 - `_raw` is the snapshot from first insertion. `_current` is the current snapshot. `_previous` is the snapshot from before the last successful `update` or `upsert`.

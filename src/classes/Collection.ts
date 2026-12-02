@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid'
-import { each, is, pick, set } from 'objwalk'
+import { each, extract, is, pick, set, type ExtractMapping } from 'objwalk'
 import { Entity, type PreparedChange } from './Entity'
 import { createView } from '../helpers/createView'
 import { isFieldPath } from '../helpers/isFieldPath'
@@ -25,7 +25,10 @@ import {
 } from '../types'
 
 type Item<Row, Behavior> = Identified<Row & Behavior & State<Row>> &
-  ('belongsTo' extends keyof Row | keyof Behavior ? {} : Ownership<Identified<Row>>)
+  ('belongsTo' extends keyof Row | keyof Behavior ? {} : Ownership<Identified<Row>>) &
+  ('normalize' extends keyof Row | keyof Behavior
+    ? {}
+    : { normalize(mapping: ExtractMapping): Record<string, unknown> })
 
 type Entry<Row, Behavior> = {
   readonly item: Item<Row, Behavior>
@@ -252,6 +255,24 @@ export class Collection<
     this._positions ??= new Map([...this._entries.keys()].map((key, index) => [key, index]))
 
     return this._positions.get(id) ?? -1
+  }
+
+  normalize(path: string, mapping: ExtractMapping): Record<string, Record<string, unknown>> {
+    this._refresh()
+
+    const records: Record<string, Record<string, unknown>> = Object.create(null)
+
+    for (const item of this.rows) {
+      const key = pick(item, path)
+
+      if (typeof key === 'string') {
+        records[key] = extract(item, mapping)
+      } else {
+        throw new TypeError(`Expected a string key at ${path}`)
+      }
+    }
+
+    return records
   }
 
   snapshot(ids: readonly string[] = []): Partial<Record<string, Readonly<Identified<Row>>>> {

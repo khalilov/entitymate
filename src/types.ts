@@ -1,3 +1,4 @@
+import { type ExtractMapping } from 'objwalk'
 import { type Entity } from './classes/Entity'
 
 export type EntityBehavior<Definition> = Definition extends Entity<{}, infer Behavior> ? Behavior : never
@@ -103,6 +104,7 @@ export interface CollectionContract<Row extends object, Item, Definitions, Links
   get(id: string): Item | undefined
   indexOf(id: string): number
   snapshot(ids?: readonly string[]): Partial<Record<string, Readonly<Identified<Row>>>>
+  normalize(path: string, mapping: ExtractMapping): Record<string, Record<string, unknown>>
   require(id: string): Item
   getBy<IndexKeyName extends keyof Definitions & string>(
     key: IndexKeyName,

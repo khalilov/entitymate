@@ -166,6 +166,47 @@ describe('collection', () => {
     expect(() => collection([], undefined, { methods: { ids: () => [] } })).toThrow('conflicts')
   })
 
+  it('normalizes live records through extract mappings', () => {
+    const records = collection(
+      [
+        { userId: 'u1', name: 'Ada', meta: { rank: 1 } },
+        { userId: 'u2', name: 'Grace', meta: { rank: 2 } },
+      ],
+      ({ row }) =>
+        entity({
+          get label() {
+            return `${row.name}:${row.meta.rank}`
+          },
+        })
+    )
+    const [first] = records.rows
+    const normalized = first.normalize({
+      id: 'userId',
+      label: 'label',
+      rank: 'meta.rank',
+      missing: 'absent',
+      fallback: ['absent', 'name'],
+    })
+    const byUser = records.normalize('userId', { name: 'name', label: 'label' })
+    const custom = collection([{ userId: 'u3' }], () => entity({ normalize: () => ({ custom: true }) }))
+
+    expect(normalized).toEqual({
+      id: 'u1',
+      label: 'Ada:1',
+      rank: 1,
+      missing: undefined,
+      fallback: 'Ada',
+    })
+    expect(Object.hasOwn(normalized, 'missing')).toBe(true)
+    expect(byUser).toEqual({
+      u1: { name: 'Ada', label: 'Ada:1' },
+      u2: { name: 'Grace', label: 'Grace:2' },
+    })
+    expect(Object.getPrototypeOf(byUser)).toBe(null)
+    expect(() => records.normalize('absent', { name: 'name' })).toThrow('Expected a string key')
+    expect(custom.rows[0].normalize()).toEqual({ custom: true })
+  })
+
   it('updates a nested path atomically and rolls back created containers', () => {
     type Row = { id: string; meta: { label: string; samples?: { value: number }[]; owner?: string } }
 

@@ -1,3 +1,4 @@
+import { extract, type ExtractMapping } from 'objwalk'
 import { belongsTo } from '../helpers/belongsTo'
 import { prepareRowChange } from '../helpers/prepareRowChange'
 import { snapshot } from '../helpers/snapshot'
@@ -93,6 +94,9 @@ export class Entity<Row extends object, Behavior extends object = {}> implements
 
     if ('belongsTo' in row === false && Object.hasOwn(descriptors, 'belongsTo') === false) {
       metadata.belongsTo = { value: (criteria: object) => belongsTo(row, criteria) }
+    }
+    if ('normalize' in row === false && Object.hasOwn(descriptors, 'normalize') === false) {
+      metadata.normalize = { value: (mapping: ExtractMapping) => extract(row as Record<string, unknown>, mapping) }
     }
 
     return () => Object.defineProperties(row, metadata)

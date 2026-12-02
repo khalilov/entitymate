@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `ids` returns a frozen array of current `_id` values in collection order. Grouped views expose the ordered `_id` values of their membership.
+- `normalize(mapping)` on entities and `normalize(path, mapping)` on collections build projections with the Objwalk `extract` contract. Missing direct paths keep their destination key with `undefined`. Collection results are null-prototype dictionaries keyed by the string at `path`; normalization is not cached.
 
 ## [0.4.0]
 

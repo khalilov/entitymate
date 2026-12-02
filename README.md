@@ -53,6 +53,7 @@ sets `_id` on the original object. Save it alongside `_current` if you need the 
 | `map((item, id, index) => …)`             | An array of callback results in collection or group order.                                 |
 | `sort(compare)`                           | A new array of live entities in comparator order.                                          |
 | `ids`                                     | A frozen array of `_id` values in collection or group order.                               |
+| `normalize(path, mapping)`                | A dictionary of `extract` projections keyed by the string value at `path`.                 |
 | `matchBy(path, regexp)`                   | All records whose string field matches the expression.                                     |
 
 Pass `{ sortBy: [['createdAt', 'asc'], ['name', 'desc']] }` to `map` or `each` to order the traversal by item fields.
@@ -92,6 +93,26 @@ or `-1`.
 `update(id, patch)` applies a shallow patch to several fields in one operation.
 Use `update(id, 'details.categoryId', 'garden')` to change a single nested field. The path form preserves siblings and
 creates missing objects or arrays. Either form creates one rollback step.
+
+## Normalize records
+
+`normalize` uses the Objwalk `extract` mapping: destination keys map to source paths or ordered fallback path lists. A
+missing direct path keeps its destination key with `undefined`.
+
+```ts
+const bySku = products.normalize('sku', {
+  id: 'id',
+  category: 'details.categoryId',
+  brand: ['details.brand', 'details.altBrand'],
+})
+
+products.require('drill').normalize({ sku: 'sku', category: 'details.categoryId' })
+```
+
+The collection result is a null-prototype dictionary keyed by the string at the path; it throws when that value is not a
+string, and later records overwrite earlier ones with the same key. Values are live references, and the result is not
+cached because getters can read related collections. A behavior or row property named `normalize` overrides the
+built-in entity method.
 
 ## Add behavior and relations
 
