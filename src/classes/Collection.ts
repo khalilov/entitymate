@@ -163,6 +163,10 @@ export class Collection<
     return this._rowView
   }
 
+  get ids() {
+    return this._view.ids
+  }
+
   get total() {
     return this.rows.length
   }

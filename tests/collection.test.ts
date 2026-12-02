@@ -137,6 +137,35 @@ describe('collection', () => {
     expect(visited).toEqual(['0:b', '1:a', '0:c:domain-c'])
   })
 
+  it('lists frozen _id values in collection and group order', () => {
+    const records = collection(
+      [
+        { id: 'a', group: 'tools' },
+        { id: 'b', group: 'garden' },
+        { id: 'c', group: 'tools' },
+      ],
+      undefined,
+      { cacheBy: { group: {} } }
+    )
+    const tools = records.getBy('group', 'tools')
+    const ids = records.ids
+
+    expect(ids).toEqual(['a', 'b', 'c'])
+    expect(Object.isFrozen(ids)).toBe(true)
+    expect(records.ids).toBe(ids)
+    expect(tools.ids).toEqual(['a', 'c'])
+    expect(Object.isFrozen(tools.ids)).toBe(true)
+    records.reorder(['c', 'b', 'a'])
+    expect(records.ids).toEqual(['c', 'b', 'a'])
+    expect(records.ids).not.toBe(ids)
+    expect(tools.ids).toEqual(['c', 'a'])
+    records.remove('c')
+    expect(records.ids).toEqual(['b', 'a'])
+    expect(tools.ids).toEqual(['a'])
+    expect(collection<{ id: string }>([]).ids).toEqual([])
+    expect(() => collection([], undefined, { methods: { ids: () => [] } })).toThrow('conflicts')
+  })
+
   it('updates a nested path atomically and rolls back created containers', () => {
     type Row = { id: string; meta: { label: string; samples?: { value: number }[]; owner?: string } }
 

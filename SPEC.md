@@ -20,7 +20,7 @@ The package exports the `collection` and `entity` factories. The collection owns
 
 The collection uses a string `_id` if present, falls back to a string `id`, then generates an ID with Nano ID. It defines `_id` on the original object as an own, enumerable, non-writable property. Persist the snapshot and key as `{ ...item._current, _id: item._id }`. `get`, `require`, `update`, `rollback`, and `remove` use `_id`. `add` rejects duplicates. `upsert` updates a matching record in place or appends a new one. `set` reconciles by key, sets the new order, and preserves matching instances.
 
-`rows` returns a frozen array in collection order. Iteration and search follow that order, and `total` counts the rows. `get` and `remove` return `undefined` for a missing key. `require` and `update` throw. `rollback` returns `undefined` if the key is missing or the record has no previous snapshot. `clear` is equivalent to `set([])`.
+`rows` returns a frozen array in collection order. Iteration and search follow that order, and `total` counts the rows. `ids` returns a frozen array of the current `_id` values in that same order; grouped views expose the ordered `_id` values of their membership. `get` and `remove` return `undefined` for a missing key. `require` and `update` throw. `rollback` returns `undefined` if the key is missing or the record has no previous snapshot. `clear` is equivalent to `set([])`.
 
 `each((item, id, index) => …)` is synchronous and returns `undefined`. It visits the collection or group membership in the order captured when the call starts. Each callback receives the live entity, its `_id`, and its zero-based position in that order.
 

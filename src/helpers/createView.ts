@@ -4,9 +4,21 @@ import { readCachedResult } from './readCachedResult'
 import { sortRowsBy } from './sortRowsBy'
 
 export const createView = <Item extends { readonly _id: string }>(read: () => readonly Item[]): View<Item> => {
+  const cache: { rows: readonly Item[] | undefined; ids: readonly string[] } = { rows: undefined, ids: [] }
+
   const view: View<Item> = {
     get rows() {
       return read()
+    },
+    get ids() {
+      const rows = read()
+
+      if (cache.rows !== rows) {
+        cache.rows = rows
+        cache.ids = Object.freeze(rows.map(({ _id }) => _id))
+      }
+
+      return cache.ids
     },
     get total() {
       return read().length

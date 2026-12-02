@@ -54,6 +54,7 @@ export type CachedMapOptions<Item> = SortByOptions<Item> & ResultCacheOptions
 
 export interface View<Item> extends Iterable<Item> {
   readonly rows: readonly Item[]
+  readonly ids: readonly string[]
   readonly total: number
   each(visit: (item: Item, id: string, index: number) => void, options?: SortByOptions<Item>): void
   map<Result>(project: (item: Item, id: string, index: number) => Result, options?: MapOrderOptions<Item>): Result[]

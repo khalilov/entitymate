@@ -44,6 +44,7 @@ const products = collection(
 )
 
 products.limit().toFixed()
+products.ids[0].toUpperCase()
 products.meta.label.toUpperCase()
 products.require('drill').caption.toUpperCase()
 products.getBy('sku', 'drill')?.category?.name.toUpperCase()
