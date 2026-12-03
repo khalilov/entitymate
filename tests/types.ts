@@ -91,3 +91,28 @@ standalone._current.count.toFixed()
 standalone._current.doubled
 // @ts-expect-error Behavior is a factory, not a descriptor container.
 entity({}, { count: 1 })
+
+standalone.set('count', 3).readCount().toFixed()
+standalone.update({ count: 4 }).doubled.toFixed()
+standalone.flush(['count']).label.toUpperCase()
+products.require('drill').set('details.category.id', 'tools').caption.toUpperCase()
+products.require('drill').update({ sku: 'new' }).category?.name.toUpperCase()
+products.require('drill').flush('details.brand').sku.toUpperCase()
+const mutableDomain = entity({ count: 1 }, () => ({
+  increment() {
+    this.set('count', this.count + 1)
+    this.update({ count: this.count + 1 })
+    this.flush('count')
+  },
+}))
+mutableDomain.increment()
+// @ts-expect-error Count requires a number.
+standalone.set('count', 'bad')
+// @ts-expect-error Unknown path cannot accept a value.
+standalone.set('missing', 1)
+// @ts-expect-error Count requires a number.
+standalone.update({ count: 'bad' })
+// @ts-expect-error Computed behavior is not data.
+standalone.update({ doubled: 1 })
+// @ts-expect-error Category ID requires a string.
+products.require('drill').set('details.category.id', 1)

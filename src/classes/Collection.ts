@@ -1,8 +1,7 @@
 import { nanoid } from 'nanoid'
-import { each, extract, is, pick, set, type ExtractMapping } from 'objwalk'
+import { each, extract, pick, type ExtractMapping } from 'objwalk'
 import { Entity, type PreparedChange } from './Entity'
 import { createView } from '../helpers/createView'
-import { isFieldPath } from '../helpers/isFieldPath'
 import { snapshot } from '../helpers/snapshot'
 import {
   type CachedMapOptions,
@@ -22,9 +21,11 @@ import {
   type SortByOptions,
   type Source,
   type State,
+  type EntityMutations,
 } from '../types'
 
 type Item<Row, Behavior> = Identified<Row & Behavior & State<Row>> &
+  EntityMutations<Row> &
   ('belongsTo' extends keyof Row | keyof Behavior ? {} : Ownership<Identified<Row>>) &
   ('normalize' extends keyof Row | keyof Behavior
     ? {}
@@ -334,7 +335,7 @@ export class Collection<
     const id = this._keyOf(row) ?? nanoid()
 
     this._ensureWritable()
-    if (this._entries.has(id) === false) {
+    if (!this._entries.has(id)) {
       const { entry, apply } = this._prepareEntry(row, id, this._sequence)
 
       this._checkKeys(this._buckets, entry.keys)
@@ -371,36 +372,7 @@ export class Collection<
       const entity = this._entityFor(entry.item)
 
       if (typeof patch === 'string') {
-        const next = entity._current
-        const [root] = patch.split(/[.\[]/, 1)
-
-        if (['_id', '_raw', '_current', '_previous', 'collection'].includes(root)) {
-          throw new TypeError(`Reserved update path: ${patch}`)
-        }
-        if (isFieldPath(patch) === false) {
-          throw new TypeError(`Invalid update path: ${patch}`)
-        }
-
-        set(next, patch, value, { strict: true })
-
-        const change = entity.prepare({ next, history: true })
-        const { current } = change
-        const preserved =
-          value === undefined
-            ? is(current, patch, 'undefined')
-            : pick(current, patch, { inherited: false }) !== undefined
-
-        if (preserved) {
-          return this._applyUpdate(entry, change)
-        }
-
-        throw new TypeError(`Update path does not survive snapshot: ${patch}`)
-      }
-
-      const { _id } = patch as { _id?: unknown }
-
-      if (_id !== undefined && _id !== id) {
-        throw new TypeError('Cannot change _id')
+        return this._applyUpdate(entry, entity.prepareSet(patch, value))
       }
 
       return this._applyUpdate(entry, entity.prepare({ patch }))
@@ -454,7 +426,7 @@ export class Collection<
       for (const [order, id] of ids.entries()) {
         const entry = this._entries.get(id)
 
-        if (entry !== undefined && entries.has(id) === false) {
+        if (entry !== undefined && !entries.has(id)) {
           const ordered = { ...entry, order }
 
           entries.set(id, ordered)
@@ -625,6 +597,16 @@ export class Collection<
   private _prepareEntry(row: Row, id: string, order: number) {
     const detached = Entity.get(row)
     const entry: Entry<Row, Behavior> = { item: row as Item<Row, Behavior>, order, keys: this._keysOf(row) }
+    const commit = (change: PreparedChange<Row>) => {
+      const current = this._entries.get(id)
+
+      this._ensureWritable()
+      if (current !== undefined && current.item === row) {
+        this._applyUpdate(current, change)
+      } else {
+        throw new Error(`Missing _id: ${id}`)
+      }
+    }
 
     if (detached === undefined) {
       const state = new Entity(row)
@@ -645,12 +627,12 @@ export class Collection<
         meta: this.meta,
       }
       const descriptors = Object.getOwnPropertyDescriptors(this._behavior?.(context) ?? {})
-      const apply = state.prepareAttachment(id, this, descriptors)
+      const apply = state.prepareAttachment(id, this, descriptors, commit)
 
       return { entry, apply }
     }
 
-    return { entry, apply: detached.prepareAttachment(id, this, {}) }
+    return { entry, apply: detached.prepareAttachment(id, this, {}, commit) }
   }
 
   private _replace(incoming: readonly Row[]) {

@@ -4,6 +4,7 @@ export {
   type EntityContext,
   type EntityFactory,
   type EntityItem,
+  type EntityMutations,
   type Identified,
   type ResultCacheOptions,
   type SortByOptions,

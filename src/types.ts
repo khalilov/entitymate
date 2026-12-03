@@ -3,10 +3,17 @@ import { type ExtractMapping } from 'objwalk'
 export type EntityItem<Row, Behavior = {}> = Row &
   Behavior &
   State<Row> &
+  EntityMutations<Row> &
   ('belongsTo' extends keyof Row | keyof Behavior ? {} : Ownership<Row>) &
   ('normalize' extends keyof Row | keyof Behavior
     ? {}
     : { normalize(mapping: ExtractMapping): Record<string, unknown> })
+
+export interface EntityMutations<Row> {
+  set<Path extends string>(path: Path, value: NoInfer<PathValue<Row, Path>>): this
+  update(patch: Partial<Row>): this
+  flush(path: string | string[]): this
+}
 
 export type EntityContext<Row> = State<Row> & { readonly row: Readonly<Row> }
 export type EntityFactory<Row, Behavior> = (

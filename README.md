@@ -83,7 +83,7 @@ the instance alive. The record exposes three snapshots:
 - `_current` holds the current data.
 - `_previous` holds the data before the last undoable change, if there is one.
 
-For persistence, project the data as `{ ...product._current, _id: product._id }`. Use collection operations to edit
+For persistence, project the data as `{ ...product._current, _id: product._id }`. Use entity or collection operations to edit
 tracked fields so snapshots and indexes agree.
 
 `snapshot()` or `snapshot([])` returns independent snapshots keyed by `_id`. Pass a non-empty ID list to copy only
@@ -93,6 +93,35 @@ or `-1`.
 `update(id, patch)` applies a shallow patch to several fields in one operation.
 Use `update(id, 'details.categoryId', 'garden')` to change a single nested field. The path form preserves siblings and
 creates missing objects or arrays. Either form creates one rollback step.
+
+## Change an entity directly
+
+Standalone and collection entities expose the same fluent mutations:
+
+```ts
+import { entity } from 'entitymate'
+
+const item = entity({ count: 1, meta: { label: 'old', temporary: true } })
+
+item.set('meta.label', 'new') // Changes one path; preserves siblings.
+item.update({ count: 2 }) // Shallow patch.
+item.flush('meta.temporary') // Deletes a property, rather than assigning undefined.
+item.set('count', 3).flush(['meta.label', 'meta.temporary']) // Returns the same entity.
+```
+
+`set(path, value)` follows collection path-update rules, including strict parent validation and typed values.
+`update(patch)` applies a shallow patch. `flush(path)` accepts one string or a string array and uses Objwalk
+`flush`: own properties only, missing/empty paths leave data unchanged, empty parents remain, and deleting an
+array slot leaves a hole without changing its length. Sparse path arrays skip holes.
+
+Each successful mutation records one previous snapshot, including calls whose resulting data is unchanged.
+For collection members, mutations check unique indexes before applying data, refresh indexes and cached views,
+and notify once. A failed operation leaves data, history, indexes and notifications unchanged. A batch `flush`
+is one atomic mutation, so a later failure also discards earlier deletions. Use collection `rollback(id)` to undo it.
+
+`set`, `update`, and `flush` are reserved member names; remove custom behavior methods with those names.
+Paths cannot change reserved metadata or mutation methods. Once an entity belongs to a collection, mutations
+require it to remain a member; a removed entity must be reinserted into that collection before mutation.
 
 ## Normalize records
 
@@ -118,7 +147,7 @@ built-in entity method.
 
 `entity(data, factory?)` adds behavior to the original data object and preserves its identity and prototype.
 The factory receives `{ row, _raw, _current, _previous }` and returns an ordinary object of getters, setters and methods.
-Getters are not evaluated during construction. Without a factory, only snapshot and projection methods are added.
+Getters are not evaluated during construction. Without a factory, only built-in snapshot, projection and mutation methods are added.
 
 ```ts
 import { collection, entity } from 'entitymate'
@@ -145,7 +174,8 @@ metadata. `this` in a behavior method or getter is the original data object. Arr
 
 A standalone entity can join a collection with `collection([item])` or `items.add(item)`. Its state and behavior are
 reused, and its `_id` is assigned on insertion. The collection factory is skipped for an already-created entity.
-Use collection `update` and `rollback` after insertion; standalone mutation operations are not part of this API.
+Use entity `set`, `update`, and `flush` before or after insertion; attached mutations go through the owning
+collection. Rollback remains a collection operation.
 An entity belongs to one collection; removal permits reinsertion into that same collection.
 
 A nested computed object can also be an ordinary object with getters. It reads its owner's live data through a
@@ -192,9 +222,9 @@ type Status = 'pending' | 'completed' | 'cancelled'
 type Operation = { id: string; status: Status; reservedHexIds: string[] }
 
 const rows: Operation[] = [{ id: 'build', status: 'pending', reservedHexIds: ['a1'] }]
-const operations = collection(rows, ({ _id, collection }) => ({
+const operations = collection(rows, () => ({
   transition(status: Exclude<Status, 'pending'>) {
-    collection.update(_id, { status, reservedHexIds: [] })
+    this.update({ status, reservedHexIds: [] })
   },
 }))
 

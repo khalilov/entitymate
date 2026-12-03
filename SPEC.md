@@ -42,7 +42,7 @@ Input arrays must be dense. Collection creation, `set`, and loading reject dupli
 
 `entity(data, factory?)` preserves the input object's identity and prototype. Its factory receives a typed
 `{ row, _raw, _current, _previous }` context and returns a plain behavior object. The returned entity exposes data,
-behavior, snapshots, `belongsTo`, and `normalize`. There are no standalone update or rollback methods.
+behavior, snapshots, `belongsTo`, `normalize`, `set`, `update`, and `flush`. Rollback remains a collection operation.
 `row` is a stable live reference typed as readonly. Snapshot getters return copies; reading `_current` is not a live view.
 
 `collection(rows, factory?, options?)` invokes its factory once per new plain row, including insertion through
@@ -72,12 +72,39 @@ Normalization reads nested fields and getters directly; it does not depend on en
 
 ## Record state
 
-- `_raw` is the snapshot from entity creation (first insertion for plain rows). `_current` is the current snapshot. `_previous` is the snapshot from before the last successful `update` or `upsert`.
-- Reading a snapshot returns an independent copy of the record's own enumerable data properties. Class methods stay on the prototype and private state stays on the instance. Rollback covers record data. Record fields must support structured cloning and updates via property descriptors. The contract excludes proxies and enumerable accessors. The record must accept metadata on first insertion and belongs to one collection. `_raw`, `_current`, `_previous`, and `collection` are reserved metadata names.
-- `update` applies a shallow patch. `rollback` restores and clears the previous snapshot. `set` and successful `load` reset history for replaced records.
-- The collection checks key conflicts before changing data and indexes. Direct writes bypass history and indexes. Use collection operations to change tracked data from application methods.
+- `_raw` is the snapshot from entity creation (first insertion for plain rows). `_current` is the current snapshot. `_previous` is the snapshot from before the last successful entity mutation or collection `update` / `upsert`.
+- Reading a snapshot returns an independent copy of the record's own enumerable data properties. Class methods stay on the prototype and private state stays on the instance. Rollback covers record data. Record fields must support structured cloning and updates via property descriptors. The contract excludes proxies and enumerable accessors. The record must accept metadata on first insertion and belongs to one collection. `_raw`, `_current`, `_previous`, and `collection` are reserved metadata names. `set`, `update`, and `flush` are reserved mutation methods; row data and behavior cannot define them.
+- Entity `update` applies a shallow patch. Collection `rollback` restores and clears the previous snapshot. Collection `set` and successful `load` reset history for replaced records; entity `set` records history like other entity mutations.
+- The collection checks key conflicts before changing data and indexes. Direct writes bypass history and indexes. Use entity or collection operations to change tracked data from application methods.
 
 `update(id, path, value)` writes one property using dot notation and explicit array indices. Missing parents are created according to the path. An existing parent with value `undefined` throws. Bracket indices require arrays. Incompatible, inherited, and unsafe paths throw. A write also throws if the updated path is absent from the resulting snapshot. Array indices beyond the current length may leave holes. The update validates indexes before applying the change, then records one rollback step. `update(id, patch)` retains its shallow patch semantics.
+
+## Entity mutations
+
+Every entity exposes fluent `set(path, value)`, `update(patch)`, and `flush(path)` methods returning the same public
+entity, including its behavior. Their properties are non-enumerable. Behavior methods can call them through `this`.
+`set` types its value using the data path; `update` takes `Partial<Row>`, excluding computed behavior from patches.
+`flush` accepts `string | string[]` so callers may delete missing paths without narrowing the declared row type.
+Deletion does not narrow the entity's static type; consumers must account for fields they remove.
+
+`set` uses the same strict path preparation as collection `update(id, path, value)`. `update` is a shallow patch.
+`flush` runs the installed Objwalk `flush` against an independent current snapshot: it deletes own properties,
+processes path arrays in order, skips holes, and treats empty paths, empty arrays and missing/nullish/primitive
+parents as data no-ops. It creates no containers and retains empty parents. Array deletion leaves a hole without
+shifting later indexes or changing length. Objwalk path errors propagate. Reserved metadata and mutation-method
+roots cannot be set or flushed, or replaced by a patch; a patch retains the existing allowance for an unchanged `_id`.
+
+Each successful call prepares and applies one change and replaces `_previous`, even if data is unchanged.
+Standalone mutations update their own live row and snapshots. On insertion, the same state owner is connected to
+the collection's commit operation. Attached mutations resolve the current entry by identity, validate all unique
+indexes before applying data, update index membership, invalidate views/results and notify once. Reorder and
+matching replacements do not invalidate this connection. A removed entity rejects mutation until reinserted into
+its original collection. Reading source entities through a derived view does not change their writable owner.
+
+All entity mutations are atomic across data, history and collection indexes. A failed batch `flush` discards every
+deletion, even if Objwalk would already have applied earlier paths when used directly on the live object.
+Collection `rollback(id)` reverses one entity mutation, including a multi-path deletion, subject to unique indexes.
+Entity methods do not add a standalone rollback operation or cascade changes into nested computed objects.
 
 ## Indexes and search
 

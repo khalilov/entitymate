@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0]
+
+### Added
+
+- Fluent entity `set(path, value)`, `update(patch)`, and `flush(path)` methods for standalone and collection entities. Mutations preserve identity and record history; attached changes validate indexes before applying and notify once.
+- Entity `flush` accepts one or several paths using Objwalk deletion semantics, with atomic batch application and collection rollback support.
+
+### Changed
+
+- **Breaking:** `set`, `update`, and `flush` are reserved entity member names. Existing data or behavior with those names must be migrated.
+- Collection path updates share preparation with entity `set`; patches reject reserved metadata instead of silently discarding it.
+
 ## [0.6.0]
 
 ### Changed
