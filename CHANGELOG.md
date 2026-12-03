@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0]
+
+### Added
+
+- `belongsTo(criteria, options?)` supports `strict` (all criteria by default, or any with `false`) and `ignore` for supplied criterion values. `true` skips `null` and `undefined`; an array skips only listed values; omitted, `false`, or `[]` skips nothing. Filtering precedes matching, and empty criteria always return `false`. Standalone and collection entities share the contract; calls without options and custom behavior overrides retain their behavior.
+- Public structural types `CollectionContract`, `CollectionItem`, `CollectionContext`, `CollectionFactory`, and `CollectionOptions`, with generic defaults. `CollectionContract` includes custom methods, indexes, and item behavior. `EntityFactory` now defaults its behavior type to `{}`.
+
+### Changed
+
+- `collection()` returns a structural public contract without private implementation fields. Concrete domain types can be inferred with `ReturnType<typeof createInventory>` and `Inventory['rows'][number]`.
+- README, specification, and Entitymate skill document the ownership options and public model types.
+
 ## [0.7.0]
 
 ### Added
