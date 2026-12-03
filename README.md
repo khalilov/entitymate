@@ -69,7 +69,16 @@ a unique one. Unique indexes reject conflicts, while grouped indexes keep every 
 ## Change records and undo
 
 Use `item.belongsTo({ userId, 'meta.colonyId': colonyId })` to test several fields on a live record. Every path must
-match by strict equality. Empty criteria and paths that resolve to `undefined` return `false`.
+match by strict equality by default (`strict: true`); pass `{ strict: false }` to match at least one criterion.
+`ignore` filters the supplied criterion values before matching: `true` skips `null` and `undefined`, an array skips
+only its listed values, and `false`, omitted, or `[]` skips nothing. Empty criteria, including after filtering,
+always return `false`. Paths that resolve to `undefined` never match, preserving calls without options.
+The contract is identical for standalone entities and collection items; custom behavior takes precedence.
+
+```typescript
+item.belongsTo({ userId, 'meta.colonyId': colonyId }, { strict: false, ignore: true })
+item.belongsTo({ userId, 'meta.colonyId': colonyId }, { ignore: [undefined] })
+```
 
 `add` appends a new record. `upsert` updates the record with the same `_id` in place or appends it. `set` replaces the
 membership and order while retaining matching instances. Use `reorder(ids)` with every current `_id` exactly once to
@@ -212,6 +221,64 @@ products.require('drill').categoryLabel // 'Category: Tools'
 
 Use `options.methods` for collection methods and getters. Use `ReturnType<typeof factory>` when a type
 needs the behavior returned by a named factory. Each factory returns a plain behavior object, not an `entity()` result.
+
+### Public model types
+
+Infer concrete domain models from their creation function. This preserves indexes, item behavior, relations,
+load arguments, config, metadata, and collection methods without repeating their contracts:
+
+```ts
+import { collection } from 'entitymate'
+
+const createInventory = () =>
+  collection([{ id: 'tool', count: 1 }], undefined, {
+    cacheBy: { count: { unique: true } },
+    methods: {
+      first() {
+        return this.require(this.ids[0])
+      },
+    },
+  })
+
+type Inventory = ReturnType<typeof createInventory>
+type InventoryItem = Inventory['rows'][number]
+```
+
+For shared consumers or separately declared factories/options, import structural types directly:
+
+```ts
+import {
+  type CollectionContract,
+  type CollectionFactory,
+  type CollectionItem,
+  type CollectionOptions,
+  type EntityItem,
+} from 'entitymate'
+
+type Row = { id: string; count: number }
+type Behavior = { readonly doubled: number }
+type Inventory = CollectionContract<Row>
+type InventoryItem = CollectionItem<Row, Behavior>
+type StandaloneItem = EntityItem<Row, Behavior>
+
+const behavior: CollectionFactory<Row, {}, undefined, [], Behavior> = ({ row }) => ({
+  get doubled() {
+    return row.count * 2
+  },
+})
+const options: CollectionOptions<Row> = {}
+```
+
+`CollectionContract` and `CollectionOptions` take parameters in factory order:
+`Row, Definitions = {}, Links = {}, Config = undefined, Methods = {}, Args = [], Behavior = {}, Meta = undefined`.
+The contract includes `Methods`; a bare `CollectionContract<Row>` describes a collection with no declared indexes
+or custom methods. `CollectionItem<Row, Behavior = {}>` includes `_id` and tracked entity operations.
+`CollectionContext<Row, Links = {}, Config = undefined, Args = [], Meta = undefined>` describes the behavior context.
+`CollectionFactory` uses that same order with `Behavior = {}` before `Meta`.
+Its context exposes base row data and relations; use relations for cross-record behavior.
+Standalone types are `EntityItem<Row, Behavior = {}>`, `EntityContext<Row>`, and `EntityFactory<Row, Behavior = {}>`.
+All are type-only exports; `collection()` returns the structural contract without private class fields.
+Prefer inferred domain types; do not copy collection methods into handwritten interfaces.
 
 ### Apply a domain change with one patch
 

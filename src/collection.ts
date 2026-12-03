@@ -1,5 +1,11 @@
-import { Collection, type BehaviorFactory, type CollectionOptions } from './classes/Collection'
-import { type Indexes, type Relations } from './types'
+import { Collection } from './classes/Collection'
+import {
+  type CollectionContract,
+  type CollectionFactory,
+  type CollectionOptions,
+  type Indexes,
+  type Relations,
+} from './types'
 
 export const collection = <
   Row extends object,
@@ -12,9 +18,9 @@ export const collection = <
   Meta = undefined,
 >(
   rows: readonly Row[],
-  behavior?: BehaviorFactory<Row, Links, Config, Args, Behavior, Meta>,
+  behavior?: CollectionFactory<Row, Links, Config, Args, Behavior, Meta>,
   options?: CollectionOptions<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
-): Collection<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta> & Methods =>
+): CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta> =>
   new Collection(rows, behavior, options) as Collection<
     Row,
     Definitions,

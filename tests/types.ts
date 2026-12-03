@@ -1,4 +1,15 @@
-import { collection, entity } from '../src'
+import {
+  collection,
+  entity,
+  type CollectionContract,
+  type CollectionItem,
+  type CollectionContext,
+  type CollectionFactory,
+  type CollectionOptions,
+  type EntityItem,
+  type EntityContext,
+  type EntityFactory,
+} from '../src'
 
 const behavior = () => ({
   get label() {
@@ -116,3 +127,81 @@ standalone.update({ count: 'bad' })
 standalone.update({ doubled: 1 })
 // @ts-expect-error Category ID requires a string.
 products.require('drill').set('details.category.id', 1)
+
+const ownershipOptions: import('../src').BelongsToOptions = { strict: false, ignore: [null, undefined] }
+products.require('drill').belongsTo({ sku: 'drill' }, ownershipOptions)
+standalone.belongsTo({ count: 2 }, { strict: true, ignore: false })
+standalone.belongsTo({ count: 2 }, { ignore: true })
+standalone.belongsTo({ count: 2 }, { ignore: [] })
+// @ts-expect-error Only null and undefined can be ignored.
+standalone.belongsTo({ count: 2 }, { ignore: [0] })
+// @ts-expect-error Strict must be boolean.
+standalone.belongsTo({ count: 2 }, { strict: 'any' })
+// @ts-expect-error Options preserve criterion value types.
+standalone.belongsTo({ count: '2' }, ownershipOptions)
+// @ts-expect-error Options preserve property path validation.
+standalone.belongsTo({ missing: 2 }, ownershipOptions)
+
+type PublicRow = { id: string; count: number }
+type PublicBehavior = { doubled: number; increment(): void }
+type PublicDefinitions = { count: { unique: true } }
+type PublicMethods = { first(): CollectionItem<PublicRow, PublicBehavior> }
+type PublicCollection = CollectionContract<
+  PublicRow,
+  PublicDefinitions,
+  {},
+  undefined,
+  PublicMethods,
+  [],
+  PublicBehavior
+>
+const publicBehavior: CollectionFactory<PublicRow, {}, undefined, [], PublicBehavior> = ({ row }) => ({
+  get doubled() {
+    return row.count * 2
+  },
+  increment() {
+    this.set('count', this.count + 1)
+  },
+})
+const publicOptions: CollectionOptions<PublicRow, PublicDefinitions, {}, undefined, PublicMethods, [], PublicBehavior> =
+  {
+    cacheBy: { count: { unique: true } },
+    methods: {
+      first() {
+        return this.require(this.ids[0])
+      },
+    },
+  }
+const createPublicCollection = () => collection([{ id: 'a', count: 1 }], publicBehavior, publicOptions)
+const publicCollection: PublicCollection = createPublicCollection()
+const structuralCollection: ReturnType<typeof createPublicCollection> = {
+  ...publicCollection,
+  [Symbol.iterator]: () => publicCollection[Symbol.iterator](),
+}
+const publicItem: CollectionItem<PublicRow, PublicBehavior> = structuralCollection.first()
+const basicCollection: CollectionContract<PublicRow> = collection([{ id: 'a', count: 1 }])
+const inferredItem: ReturnType<typeof createPublicCollection>['rows'][number] = publicItem
+publicCollection.getBy('count', 1)?.increment()
+publicItem.set('count', 2).increment()
+inferredItem.doubled.toFixed()
+basicCollection.require('a').belongsTo({ _id: 'a' })
+// @ts-expect-error Unique indexes return an item, not a group.
+publicCollection.getBy('count', 1)?.rows
+// @ts-expect-error Count index requires a number.
+publicCollection.getBy('count', '1')
+// @ts-expect-error Only declared indexes are available.
+publicCollection.getBy('missing', 1)
+// @ts-expect-error Private implementation fields are absent from the public result.
+createPublicCollection()._entries
+const readPublicContext = ({ row, collection, _id }: CollectionContext<PublicRow>) =>
+  collection.require(_id).id === row.id
+const readEntityContext = ({ row }: EntityContext<PublicRow>) => row.count
+const standaloneFactory: EntityFactory<PublicRow> = () => ({})
+const publicEntity: EntityItem<PublicRow> = entity({ id: 'a', count: 1 }, standaloneFactory)
+readEntityContext({
+  row: publicEntity,
+  _raw: publicEntity._raw,
+  _current: publicEntity._current,
+  _previous: publicEntity._previous,
+}).toFixed()
+void readPublicContext

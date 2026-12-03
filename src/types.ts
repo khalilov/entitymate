@@ -16,7 +16,7 @@ export interface EntityMutations<Row> {
 }
 
 export type EntityContext<Row> = State<Row> & { readonly row: Readonly<Row> }
-export type EntityFactory<Row, Behavior> = (
+export type EntityFactory<Row, Behavior = {}> = (
   context: EntityContext<Row>
 ) => Behavior & ThisType<EntityItem<Row, Behavior>>
 
@@ -38,8 +38,16 @@ export type PathValue<Row, Path> = Path extends keyof Row
       : never
 
 export type Selector<Row> = (row: Readonly<Row>) => Key | null | undefined
+export interface BelongsToOptions {
+  readonly strict?: boolean
+  readonly ignore?: boolean | readonly (null | undefined)[]
+}
+
 export type Ownership<Row> = {
-  belongsTo<Path extends string>(criteria: { readonly [Key in Path]: PathValue<Row, Key> }): boolean
+  belongsTo<Path extends string>(
+    criteria: { readonly [Key in Path]: PathValue<Row, Key> },
+    options?: BelongsToOptions
+  ): boolean
 }
 export type Index<Row> =
   | Selector<Row>
@@ -110,7 +118,15 @@ export interface Options<Row extends object, Definitions, Links, Config, Methods
   readonly derive?: (relations: Links) => readonly Identified<Row>[]
 }
 
-export interface CollectionContract<Row extends object, Item, Definitions, Links, Config, Args extends unknown[], Meta>
+export interface CollectionOperations<
+  Row extends object,
+  Item,
+  Definitions,
+  Links,
+  Config,
+  Args extends unknown[],
+  Meta,
+>
   extends View<Item>, Source {
   readonly relations: Links
   readonly config: Config
@@ -138,4 +154,64 @@ export interface CollectionContract<Row extends object, Item, Definitions, Links
   clear(): void
   dispose(): void
   load(...args: Args): Promise<readonly Item[]>
+}
+
+export type CollectionItem<Row, Behavior = {}> = Identified<Row & Behavior & State<Row>> &
+  EntityMutations<Row> &
+  ('belongsTo' extends keyof Row | keyof Behavior ? {} : Ownership<Identified<Row>>) &
+  ('normalize' extends keyof Row | keyof Behavior
+    ? {}
+    : { normalize(mapping: ExtractMapping): Record<string, unknown> })
+
+export type CollectionContract<
+  Row extends object,
+  Definitions extends Indexes<Row> = {},
+  Links extends Relations = {},
+  Config = undefined,
+  Methods extends object = {},
+  Args extends unknown[] = [],
+  Behavior extends object = {},
+  Meta = undefined,
+> = CollectionOperations<Row, CollectionItem<Row, Behavior>, Definitions, Links, Config, Args, Meta> & Methods
+
+export type CollectionContext<
+  Row extends object,
+  Links extends Relations = {},
+  Config = undefined,
+  Args extends unknown[] = [],
+  Meta = undefined,
+> = State<Row> &
+  Identified<object> & {
+    readonly row: Readonly<Row>
+    readonly relations: Links
+    readonly meta: Meta
+    readonly collection: Omit<CollectionOperations<Row, Identified<Row>, {}, Links, Config, Args, Meta>, 'getBy'> & {
+      getBy(key: string, value: Key): Identified<Row> | View<Identified<Row>> | undefined
+    }
+  }
+
+export type CollectionFactory<
+  Row extends object,
+  Links extends Relations = {},
+  Config = undefined,
+  Args extends unknown[] = [],
+  Behavior extends object = {},
+  Meta = undefined,
+> = (
+  context: NoInfer<CollectionContext<Row, Links, Config, Args, Meta>>
+) => Behavior & ThisType<CollectionItem<Row, Behavior>>
+
+export type CollectionOptions<
+  Row extends object,
+  Definitions extends Indexes<Row> = {},
+  Links extends Relations = {},
+  Config = undefined,
+  Methods extends object = {},
+  Args extends unknown[] = [],
+  Behavior extends object = {},
+  Meta = undefined,
+> = Options<Row, Definitions, Links, Config, Methods, Args, Meta> & {
+  readonly cacheBy?: Definitions & Indexes<NoInfer<Row>>
+  readonly methods?: Methods &
+    ThisType<CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>>
 }

@@ -1,6 +1,12 @@
 export { collection } from './collection'
 export { entity } from './entity'
 export {
+  type BelongsToOptions,
+  type CollectionContract,
+  type CollectionItem,
+  type CollectionContext,
+  type CollectionFactory,
+  type CollectionOptions,
   type EntityContext,
   type EntityFactory,
   type EntityItem,

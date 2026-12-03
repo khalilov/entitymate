@@ -4,7 +4,7 @@ import { isFieldPath } from '../helpers/isFieldPath'
 import { belongsTo } from '../helpers/belongsTo'
 import { prepareRowChange } from '../helpers/prepareRowChange'
 import { snapshot } from '../helpers/snapshot'
-import { type State } from '../types'
+import { type BelongsToOptions, type State } from '../types'
 
 type EntityChange<Row> = { readonly next: Row; readonly history: boolean } | { readonly patch: Partial<Row> }
 export type PreparedChange<Row> = { readonly current: Row; apply(): void }
@@ -173,7 +173,9 @@ export class Entity<Row extends object> implements State<Row> {
         Reflect.set(metadata, key, { ...Reflect.get(descriptors, key), enumerable: false })
       }
       if ('belongsTo' in row === false && Object.hasOwn(descriptors, 'belongsTo') === false) {
-        metadata.belongsTo = { value: (criteria: object) => belongsTo(row, criteria) }
+        metadata.belongsTo = {
+          value: (criteria: object, options?: BelongsToOptions) => belongsTo(row, criteria, options),
+        }
       }
       if ('normalize' in row === false && Object.hasOwn(descriptors, 'normalize') === false) {
         metadata.normalize = { value: (mapping: ExtractMapping) => extract(row as Record<string, unknown>, mapping) }

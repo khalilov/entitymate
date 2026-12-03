@@ -116,7 +116,15 @@ In `cacheBy`, use a property path for a field index. `{}` creates a grouped inde
 
 ## Relations, loading, and subscriptions
 
-An attached record exposes `belongsTo(criteria)` as a non-enumerable method. Each own enumerable string key in `criteria` is a property path. All paths must resolve through own properties to defined values strictly equal to the supplied values. Empty criteria, empty paths, and selection syntax return `false`. A `belongsTo` already supplied by the record or its behavior takes precedence.
+Standalone entities and collection items expose `belongsTo(criteria, options?)` as a non-enumerable method.
+Options are `{ strict?: boolean, ignore?: boolean | readonly (null | undefined)[] }`.
+Each own enumerable string key in `criteria` is a property path. First filter criteria by their supplied values:
+`ignore: true` skips `null` and `undefined`; an array skips only listed values; `false`, omitted, or `[]` skips nothing.
+Then `strict: true` (default) requires every remaining criterion to match; `strict: false` requires at least one.
+A matching path must resolve through own properties to a defined value strictly equal to its criterion.
+An empty set of criteria, including after filtering, always returns `false` in either mode.
+Empty paths, selection syntax, missing paths, and paths resolving to `undefined` do not match.
+Calls without options retain the previous behavior. A `belongsTo` already supplied by the record or its behavior takes precedence.
 
 `relations` supplies related collections. Getters synchronously read live record fields through `context.row` and related data through `context.relations`. Use `context.meta` for metadata and `context.collection` for the owning collection. The context's `collection.getBy` returns a general lookup type. Calling `getBy` on the typed collection distinguishes unique indexes from grouped indexes. Use snapshots for persistence and history.
 
@@ -131,3 +139,20 @@ A failed load stores the cause in `error` and leaves the last consistent set of 
 ## Acceptance
 
 Verify plain records, class instances, grouped lookup, unique conflicts, rollback, derived collections, and loading state. For a chunk registry, verify manifest projection, composite coordinate keys, stable IDs after a restart, and bulk loading. Build ESM and CJS with type declarations. The skill documents collection use, including calls from workflow actions.
+
+## Public structural types
+
+`collection()` returns `CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>`.
+The contract contains all collection operations and intersects `Methods`; it exposes no private class state.
+`CollectionOptions` uses the same parameter order, defaults, and contextual `this` contract.
+Both require `Row extends object`; remaining defaults are `{}`, `{}`, `undefined`, `{}`, `[]`, `{}`, `undefined`.
+`CollectionItem<Row, Behavior = {}>` describes an attached entity with `_id`, row snapshots, mutations,
+and built-in predicates/projections unless overridden by row or behavior.
+`CollectionContext<Row, Links = {}, Config = undefined, Args = [], Meta = undefined>` names the existing factory
+context: snapshots, `_id`, readonly `row`, `relations`, `meta`, and the base-row collection access contract.
+`CollectionFactory<Row, Links = {}, Config = undefined, Args = [], Behavior = {}, Meta = undefined>` retains
+context inference protection and contextual `this: CollectionItem<Row, Behavior>`.
+Standalone exports remain `EntityItem<Row, Behavior = {}>`, `EntityContext<Row>`, and `EntityFactory<Row, Behavior = {}>`.
+These are structural, type-only exports from the package root; implementation classes remain internal.
+For a concrete domain factory, prefer `ReturnType<typeof createInventory>` and `Inventory['rows'][number]`.
+Do not manually duplicate collection operations in application contracts.

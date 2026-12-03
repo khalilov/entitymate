@@ -6,6 +6,9 @@ import { snapshot } from '../helpers/snapshot'
 import {
   type CachedMapOptions,
   type CollectionContract,
+  type CollectionItem,
+  type CollectionOptions,
+  type CollectionFactory,
   type Identified,
   type Index,
   type Indexes,
@@ -14,66 +17,20 @@ import {
   type Key,
   type MapOrderOptions,
   type Options,
-  type Ownership,
   type PathValue,
   type Relations,
   type ResultCacheOptions,
   type SortByOptions,
   type Source,
-  type State,
-  type EntityMutations,
 } from '../types'
 
-type Item<Row, Behavior> = Identified<Row & Behavior & State<Row>> &
-  EntityMutations<Row> &
-  ('belongsTo' extends keyof Row | keyof Behavior ? {} : Ownership<Identified<Row>>) &
-  ('normalize' extends keyof Row | keyof Behavior
-    ? {}
-    : { normalize(mapping: ExtractMapping): Record<string, unknown> })
-
 type Entry<Row, Behavior> = {
-  readonly item: Item<Row, Behavior>
+  readonly item: CollectionItem<Row, Behavior>
   readonly order: number
   keys: Map<string, Key>
 }
 
 type Buckets<Row, Behavior> = Map<string, Map<Key, Entry<Row, Behavior>[]>>
-
-export type CollectionOptions<
-  Row extends object,
-  Definitions,
-  Links,
-  Config,
-  Methods,
-  Args extends unknown[],
-  Behavior,
-  Meta,
-> = Options<Row, Definitions, Links, Config, Methods, Args, Meta> & {
-  readonly cacheBy?: Definitions & Indexes<NoInfer<Row>>
-  readonly methods?: Methods &
-    ThisType<CollectionContract<Row, Item<Row, Behavior>, Definitions, Links, Config, Args, Meta> & Methods>
-}
-
-export type BehaviorFactory<
-  Row extends object,
-  Links,
-  Config,
-  Args extends unknown[],
-  Behavior extends object,
-  Meta,
-> = (
-  context: NoInfer<
-    State<Row> &
-      Identified<object> & {
-        readonly row: Readonly<Row>
-        readonly relations: Links
-        readonly meta: Meta
-        readonly collection: Omit<CollectionContract<Row, Identified<Row>, {}, Links, Config, Args, Meta>, 'getBy'> & {
-          getBy(key: string, value: Key): Identified<Row> | View<Identified<Row>> | undefined
-        }
-      }
-  >
-) => Behavior & ThisType<Item<Row, Behavior>>
 
 export class Collection<
   Row extends object,
@@ -84,12 +41,12 @@ export class Collection<
   Args extends unknown[] = [],
   Behavior extends object = {},
   Meta = undefined,
-> implements CollectionContract<Row, Item<Row, Behavior>, Definitions, Links, Config, Args, Meta> {
+> implements CollectionContract<Row, Definitions, Links, Config, {}, Args, Behavior, Meta> {
   readonly relations: Links
   readonly config: Config
   readonly meta: Meta
   private readonly _options: Options<Row, Definitions, Links, Config, Methods, Args, Meta>
-  private readonly _behavior?: BehaviorFactory<Row, Links, Config, Args, Behavior, Meta>
+  private readonly _behavior?: CollectionFactory<Row, Links, Config, Args, Behavior, Meta>
   private readonly _definitions: [string, Index<Row>][]
   private readonly _unique = new Set<string>()
   private readonly _subscriptions: (() => void)[] = []
@@ -100,7 +57,7 @@ export class Collection<
   private _sequence = 0
   private _version = 0
   private _request = 0
-  private _rowView?: readonly Item<Row, Behavior>[]
+  private _rowView?: readonly CollectionItem<Row, Behavior>[]
   private _positions?: Map<string, number>
   private _loading = false
   private _ready: boolean
@@ -109,7 +66,7 @@ export class Collection<
 
   constructor(
     rows: readonly Row[],
-    behavior?: BehaviorFactory<Row, Links, Config, Args, Behavior, Meta>,
+    behavior?: CollectionFactory<Row, Links, Config, Args, Behavior, Meta>,
     options?: CollectionOptions<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
   ) {
     const { cacheBy, relations = {} as Links, config, meta, methods, load, derive } = options ?? {}
@@ -192,40 +149,42 @@ export class Collection<
   }
 
   each(
-    callback: (item: Item<Row, Behavior>, id: string, index: number) => void,
-    options?: SortByOptions<Item<Row, Behavior>>
+    callback: (item: CollectionItem<Row, Behavior>, id: string, index: number) => void,
+    options?: SortByOptions<CollectionItem<Row, Behavior>>
   ): void {
     this._view.each(callback, options)
   }
 
   map<Result>(
-    callback: (item: Item<Row, Behavior>, id: string, index: number) => Result,
-    options?: MapOrderOptions<Item<Row, Behavior>>
+    callback: (item: CollectionItem<Row, Behavior>, id: string, index: number) => Result,
+    options?: MapOrderOptions<CollectionItem<Row, Behavior>>
   ): Result[]
   map<Result>(
-    callback: (item: Item<Row, Behavior>, id: string, index: number) => Result,
-    options: CachedMapOptions<Item<Row, Behavior>>
+    callback: (item: CollectionItem<Row, Behavior>, id: string, index: number) => Result,
+    options: CachedMapOptions<CollectionItem<Row, Behavior>>
   ): readonly Result[]
   map<Result>(
-    callback: (item: Item<Row, Behavior>, id: string, index: number) => Result,
-    options?: MapOrderOptions<Item<Row, Behavior>> | CachedMapOptions<Item<Row, Behavior>>
+    callback: (item: CollectionItem<Row, Behavior>, id: string, index: number) => Result,
+    options?: MapOrderOptions<CollectionItem<Row, Behavior>> | CachedMapOptions<CollectionItem<Row, Behavior>>
   ): readonly Result[] {
     return options?.cache === undefined ? this._view.map(callback, options) : this._view.map(callback, options)
   }
 
-  sort(callback: (left: Item<Row, Behavior>, right: Item<Row, Behavior>) => number): Item<Row, Behavior>[]
   sort(
-    callback: (left: Item<Row, Behavior>, right: Item<Row, Behavior>) => number,
+    callback: (left: CollectionItem<Row, Behavior>, right: CollectionItem<Row, Behavior>) => number
+  ): CollectionItem<Row, Behavior>[]
+  sort(
+    callback: (left: CollectionItem<Row, Behavior>, right: CollectionItem<Row, Behavior>) => number,
     options: ResultCacheOptions
-  ): readonly Item<Row, Behavior>[]
+  ): readonly CollectionItem<Row, Behavior>[]
   sort(
-    callback: (left: Item<Row, Behavior>, right: Item<Row, Behavior>) => number,
+    callback: (left: CollectionItem<Row, Behavior>, right: CollectionItem<Row, Behavior>) => number,
     options?: ResultCacheOptions
-  ): readonly Item<Row, Behavior>[] {
+  ): readonly CollectionItem<Row, Behavior>[] {
     return options === undefined ? this._view.sort(callback) : this._view.sort(callback, options)
   }
 
-  find(predicate: (item: Item<Row, Behavior>) => boolean) {
+  find(predicate: (item: CollectionItem<Row, Behavior>) => boolean) {
     return this.rows.find(predicate)
   }
 
@@ -309,8 +268,8 @@ export class Collection<
     key: IndexKeyName,
     value: IndexKey<Row, IndexKeyName, Definitions[IndexKeyName]>
   ): Definitions[IndexKeyName] extends { readonly unique: true }
-    ? Item<Row, Behavior> | undefined
-    : View<Item<Row, Behavior>>
+    ? CollectionItem<Row, Behavior> | undefined
+    : View<CollectionItem<Row, Behavior>>
   getBy(key: string, value: Key) {
     this._refresh()
     if (this._unique.has(key)) {
@@ -318,7 +277,7 @@ export class Collection<
     }
 
     let cachedVersion = -1
-    let cached: readonly Item<Row, Behavior>[] = []
+    let cached: readonly CollectionItem<Row, Behavior>[] = []
 
     return createView(() => {
       this._refresh()
@@ -362,8 +321,12 @@ export class Collection<
       : this._applyUpdate(entry, this._entityFor(entry.item).prepare({ next: row, history: true }))
   }
 
-  update(id: string, patch: Partial<Row>): Item<Row, Behavior>
-  update<Path extends string>(id: string, path: Path, value: NoInfer<PathValue<Row, Path>>): Item<Row, Behavior>
+  update(id: string, patch: Partial<Row>): CollectionItem<Row, Behavior>
+  update<Path extends string>(
+    id: string,
+    path: Path,
+    value: NoInfer<PathValue<Row, Path>>
+  ): CollectionItem<Row, Behavior>
   update(id: string, patch: Partial<Row> | string, value?: unknown) {
     const entry = this._entries.get(id)
 
@@ -596,7 +559,7 @@ export class Collection<
 
   private _prepareEntry(row: Row, id: string, order: number) {
     const detached = Entity.get(row)
-    const entry: Entry<Row, Behavior> = { item: row as Item<Row, Behavior>, order, keys: this._keysOf(row) }
+    const entry: Entry<Row, Behavior> = { item: row as CollectionItem<Row, Behavior>, order, keys: this._keysOf(row) }
     const commit = (change: PreparedChange<Row>) => {
       const current = this._entries.get(id)
 
@@ -722,7 +685,7 @@ export class Collection<
             throw new Error('Derived collections require distinct source _ids')
           }
 
-          const entry = { item: row as Item<Row, Behavior>, order, keys: this._keysOf(row) }
+          const entry = { item: row as CollectionItem<Row, Behavior>, order, keys: this._keysOf(row) }
 
           this._checkKeys(indexes, entry.keys)
           this._insertKeys(indexes, entry)
