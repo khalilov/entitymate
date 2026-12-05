@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0]
+
+### Added
+
+- Object-form `collection(rows, { methods: collection => extension, entity: context => behavior, ...options })` with inferred custom collection methods/getters available through the entity factory's `context.collection`. Both factory contexts preserve typed indexes, relations, config, metadata, and load arguments without handwritten extension contracts or explicit generic arguments.
+- Public `CollectionDefinition` type for object-form options. Methods are installed on the actual collection before entity factories run; custom getters keep native live Views and preserve descriptors.
+
+### Changed
+
+- Documented directed inference for the object form: collection factories and custom Views expose base records, while the returned collection's built-in accessors expose entity behavior. Full mutual inference is not supported. The existing three-argument API and standalone entities remain supported unchanged.
+
 ## [0.8.0]
 
 ### Added

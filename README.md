@@ -194,6 +194,54 @@ resources into saved row fields; keep them in behavior.
 
 ## Add behavior and relations
 
+Use the object form to let entity behavior read custom methods and getters of its own collection:
+
+```ts
+import { collection } from 'entitymate'
+
+const gameObjects = collection([{ id: 'a', meta: { status: 'composed' } }], {
+  cacheBy: {
+    'meta.status': {},
+  },
+  methods: (collection) => ({
+    get restricted() {
+      return collection.getBy('meta.status', 'composed')
+    },
+  }),
+  entity: ({ row, collection }) => ({
+    get isRestricted() {
+      return collection.restricted.ids.includes(row.id)
+    },
+  }),
+})
+
+const restricted = gameObjects.restricted
+
+gameObjects.require('a').isRestricted // true
+gameObjects.update('a', { meta: { status: 'free' } })
+restricted.ids // []: a native, live View
+gameObjects.require('a').isRestricted // false
+
+type GameObjects = typeof gameObjects
+type GameObject = GameObjects['rows'][number]
+```
+
+No handwritten methods interface, item type, or generic arguments are needed. Declare `methods` before `entity` so
+TypeScript can infer the extension first. `methods` runs once and receives the actual collection. Its returned
+getters and methods are installed before entity factories run, without evaluating the getters or copying state.
+Initial rows are installed afterward: read collection contents from the returned getters/methods, not eagerly
+inside the methods factory.
+
+Inference follows a directed contract: collection factories access base row data; entity behavior can access the
+custom collection methods. Both factory contexts retain typed indexes, relations, config, metadata, loading and
+base collection operations. They do not expose entity behavior on records returned by those operations.
+For example, `gameObjects.require('a').isRestricted` is typed, but
+`gameObjects.restricted.rows[0].isRestricted` is not. Custom Views contain base row types; runtime still uses the
+same entities. Full mutual inference between collection methods and entity behavior is not supported by this form.
+Standalone `entity(data, factory?)` is unchanged.
+
+### Existing three-argument form
+
 Use `collection(rows, behavior, options)` to add entity behavior. Pass `undefined` for behavior when you only need
 options. `relations` supplies related collections, and `meta` supplies application metadata such as UI labels. Both are
 available directly in the collection factory context and on the collection. The factory runs once per new row,
@@ -219,7 +267,7 @@ const products = collection(
 products.require('drill').categoryLabel // 'Category: Tools'
 ```
 
-Use `options.methods` for collection methods and getters. Use `ReturnType<typeof factory>` when a type
+In this form, use the `options.methods` object for collection methods and getters. Use `ReturnType<typeof factory>` when a type
 needs the behavior returned by a named factory. Each factory returns a plain behavior object, not an `entity()` result.
 
 ### Public model types
@@ -231,20 +279,22 @@ load arguments, config, metadata, and collection methods without repeating their
 import { collection } from 'entitymate'
 
 const createInventory = () =>
-  collection([{ id: 'tool', count: 1 }], undefined, {
+  collection([{ id: 'tool', count: 1 }], {
     cacheBy: { count: { unique: true } },
-    methods: {
+    methods: (collection) => ({
       first() {
-        return this.require(this.ids[0])
+        return collection.require(collection.ids[0])
       },
-    },
+    }),
   })
 
 type Inventory = ReturnType<typeof createInventory>
 type InventoryItem = Inventory['rows'][number]
 ```
 
-For shared consumers or separately declared factories/options, import structural types directly:
+For separately declared object-form options, `CollectionDefinition<Row>` describes the new definition.
+`CollectionOptions` and `CollectionFactory` describe the existing three-argument form. Prefer inference for ordinary
+creation; import structural types only for shared consumers or explicitly declared contracts:
 
 ```ts
 import {
@@ -269,7 +319,7 @@ const behavior: CollectionFactory<Row, {}, undefined, [], Behavior> = ({ row }) 
 const options: CollectionOptions<Row> = {}
 ```
 
-`CollectionContract` and `CollectionOptions` take parameters in factory order:
+`CollectionContract`, `CollectionDefinition`, and legacy `CollectionOptions` take parameters in factory order:
 `Row, Definitions = {}, Links = {}, Config = undefined, Methods = {}, Args = [], Behavior = {}, Meta = undefined`.
 The contract includes `Methods`; a bare `CollectionContract<Row>` describes a collection with no declared indexes
 or custom methods. `CollectionItem<Row, Behavior = {}>` includes `_id` and tracked entity operations.

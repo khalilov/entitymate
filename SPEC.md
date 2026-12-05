@@ -14,6 +14,24 @@ Movement command FIFOs, render queues, and snapshot buffers have their own order
 
 ## Public API
 
+`collection(rows, definition)` accepts an object with optional `cacheBy`, `relations`, `config`, `meta`, `load`,
+`derive`, `methods`, and `entity`. `methods: collection => extension` receives the actual collection once, after
+configuration and index definitions are initialized but before initial rows are inserted. The returned descriptors
+are installed before entity behavior is created; getters are not evaluated during installation. Collection method
+name conflicts are rejected as in the existing form. No extra collection, state copy, or delayed replacement of the
+owner is created. The factory should capture the collection and defer content reads to returned getters/methods.
+`entity: context => behavior` has the same lifecycle and state ownership as the existing behavior factory.
+Both fields are optional; an empty definition creates a collection with only built-in behavior.
+
+Object-form type inference is directed: methods factories receive collection operations over `Identified<Row>`;
+entity factories receive those same operations plus the inferred custom `Methods`. Both retain exact indexes,
+relations, config, metadata and load arguments. The resulting collection exposes `CollectionItem<Row, Behavior>`
+through its built-in operations. Custom methods retain their inferred return types, including native Views over
+base records. Their View items and factory-local lookups do not expose entity behavior or overridable built-ins.
+Declare `methods` before `entity` for inference. Full mutual inference between collection methods and entity
+behavior is not supported. No explicit generic arguments, manually repeated method contracts, or casts are
+required at the call site.
+
 The package exports the `collection` and `entity` factories. The collection owns order, indexes, and loading. Each entity stores snapshots and prepares record changes. The collection applies those changes after checking the indexes.
 
 `collection(rows, behavior?, options?)` accepts plain objects and class instances and preserves their identity and prototypes. The second argument is a behavior factory with a typed context. Pass `undefined` for behavior when supplying options alone. `entity(data, factory?)` creates an entity from real data. Both factories return ordinary behavior objects, preserving method and getter descriptors without evaluating getters. Use `ReturnType<typeof factory>` for the behavior type. Collection creation uses one state owner per row; no temporary Entity is created for descriptors. `options.methods` adds collection methods, `config` holds application settings, and `relations` supplies other collection instances. The collection passes `meta` by reference to the context. Use it for application metadata such as UI settings. It defaults to `undefined`.
@@ -126,7 +144,7 @@ An empty set of criteria, including after filtering, always returns `false` in e
 Empty paths, selection syntax, missing paths, and paths resolving to `undefined` do not match.
 Calls without options retain the previous behavior. A `belongsTo` already supplied by the record or its behavior takes precedence.
 
-`relations` supplies related collections. Getters synchronously read live record fields through `context.row` and related data through `context.relations`. Use `context.meta` for metadata and `context.collection` for the owning collection. The context's `collection.getBy` returns a general lookup type. Calling `getBy` on the typed collection distinguishes unique indexes from grouped indexes. Use snapshots for persistence and history.
+`relations` supplies related collections. Getters synchronously read live record fields through `context.row` and related data through `context.relations`. Use `context.meta` for metadata and `context.collection` for the owning collection. The existing three-argument form's context `collection.getBy` returns a general lookup type; the object form preserves exact index names, value types, and unique/grouped results. Calling `getBy` on the typed collection distinguishes unique indexes from grouped indexes. Use snapshots for persistence and history.
 
 `derive` builds a read-only view from related collection items with distinct `_id` values. Changes to any source mark its indexes for rebuilding on the next read. Call `dispose()` to unsubscribe when the view is no longer needed.
 
@@ -144,7 +162,9 @@ Verify plain records, class instances, grouped lookup, unique conflicts, rollbac
 
 `collection()` returns `CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>`.
 The contract contains all collection operations and intersects `Methods`; it exposes no private class state.
-`CollectionOptions` uses the same parameter order, defaults, and contextual `this` contract.
+`CollectionOptions` describes the existing three-argument form and uses the same parameter order, defaults, and
+contextual `this` contract. `CollectionDefinition` uses the same parameter order and defaults for the object form,
+with methods/entity factories and the directed context contract described above.
 Both require `Row extends object`; remaining defaults are `{}`, `{}`, `undefined`, `{}`, `[]`, `{}`, `undefined`.
 `CollectionItem<Row, Behavior = {}>` describes an attached entity with `_id`, row snapshots, mutations,
 and built-in predicates/projections unless overridden by row or behavior.

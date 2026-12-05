@@ -3,6 +3,7 @@ export { entity } from './entity'
 export {
   type BelongsToOptions,
   type CollectionContract,
+  type CollectionDefinition,
   type CollectionItem,
   type CollectionContext,
   type CollectionFactory,

@@ -215,3 +215,57 @@ export type CollectionOptions<
   readonly methods?: Methods &
     ThisType<CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>>
 }
+
+export type CollectionDefinition<
+  Row extends object,
+  Definitions extends Indexes<Row> = {},
+  Links extends Relations = {},
+  Config = undefined,
+  Methods extends object = {},
+  Args extends unknown[] = [],
+  Behavior extends object = {},
+  Meta = undefined,
+> = Omit<Options<Row, Definitions, Links, Config, Methods, Args, Meta>, 'methods'> & {
+  readonly cacheBy?: Definitions & Indexes<NoInfer<Row>>
+  readonly methods?: (
+    collection: NoInfer<CollectionOperations<Row, Identified<Row>, Definitions, Links, Config, Args, Meta>>
+  ) => Methods
+  readonly entity?: (
+    context: NoInfer<
+      Omit<CollectionContext<Row, Links, Config, Args, Meta>, 'collection'> & {
+        readonly collection: CollectionOperations<Row, Identified<Row>, Definitions, Links, Config, Args, Meta> &
+          Methods
+      }
+    >
+  ) => Behavior & ThisType<CollectionItem<Row, Behavior>>
+}
+
+export interface CollectionCreator {
+  <
+    Row extends object,
+    const Definitions extends Indexes<Row> = {},
+    const Links extends Relations = {},
+    Config = undefined,
+    Methods extends object = {},
+    Args extends unknown[] = [],
+    Behavior extends object = {},
+    Meta = undefined,
+  >(
+    rows: readonly Row[],
+    definition: CollectionDefinition<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
+  ): CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
+  <
+    Row extends object,
+    const Definitions extends Indexes<Row> = {},
+    const Links extends Relations = {},
+    Config = undefined,
+    Methods extends object = {},
+    Args extends unknown[] = [],
+    Behavior extends object = {},
+    Meta = undefined,
+  >(
+    rows: readonly Row[],
+    behavior?: CollectionFactory<Row, Links, Config, Args, Behavior, Meta>,
+    options?: CollectionOptions<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
+  ): CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
+}
