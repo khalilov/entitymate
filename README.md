@@ -19,7 +19,7 @@ npm install entitymate
 import { collection } from 'entitymate'
 
 const drill = { id: 'drill', sku: 'ABC-123', details: { categoryId: 'tools', brand: 'Makita' } }
-const products = collection([drill], undefined, {
+const products = collection([drill], {
   cacheBy: {
     sku: { unique: true },
     'details.categoryId': {},
@@ -170,7 +170,9 @@ const inventory = entity({ name: 'cargo' }, ({ row }) => ({
     return `${row.name}: ${this.count}`
   },
 }))
-const objects = collection([{ id: 'a', inventory: [] }], () => ({ effectiveInventory: inventory }))
+const objects = collection([{ id: 'a', inventory: [] }], {
+  entity: () => ({ effectiveInventory: inventory }),
+})
 
 inventory.count // 10
 objects.normalize('id', { count: 'effectiveInventory.count' })
@@ -194,81 +196,74 @@ resources into saved row fields; keep them in behavior.
 
 ## Add behavior and relations
 
-Use the object form to let entity behavior read custom methods and getters of its own collection:
+Use `getters` and `methods` objects when collection operations and item behavior need to call each other:
 
 ```ts
 import { collection } from 'entitymate'
 
 const gameObjects = collection([{ id: 'a', meta: { status: 'composed' } }], {
-  cacheBy: {
-    'meta.status': {},
-  },
-  methods: (collection) => ({
-    get restricted() {
-      return collection.getBy('meta.status', 'composed')
+  cacheBy: { 'meta.status': {} },
+  getters: {
+    restricted() {
+      return this.getBy('meta.status', 'composed')
     },
-  }),
-  entity: ({ row, collection }) => ({
-    get isRestricted() {
-      return collection.restricted.ids.includes(row.id)
+    active() {
+      return this.rows.filter((item) => item.isActive)
+    },
+  },
+  methods: {
+    releaseAll() {
+      this.each((item) => item.release())
+    },
+  },
+  entity: ({ row }) => ({
+    get isActive(): boolean {
+      return row.meta.status === 'active'
+    },
+    get isRestricted(): boolean {
+      return this.collection.restricted.ids.includes(row.id)
+    },
+    release() {
+      this.set('meta.status', 'active')
+    },
+    releasePeers() {
+      this.collection.releaseAll()
     },
   }),
 })
 
 const restricted = gameObjects.restricted
 
-gameObjects.require('a').isRestricted // true
-gameObjects.update('a', { meta: { status: 'free' } })
-restricted.ids // []: a native, live View
-gameObjects.require('a').isRestricted // false
+restricted.rows[0].isRestricted // true: View items retain their behavior
+gameObjects.require('a').releasePeers()
+restricted.ids // []: the same native, live View
+gameObjects.active[0].isActive // true
 
 type GameObjects = typeof gameObjects
 type GameObject = GameObjects['rows'][number]
 ```
 
-No handwritten methods interface, item type, or generic arguments are needed. Declare `methods` before `entity` so
-TypeScript can infer the extension first. `methods` runs once and receives the actual collection. Its returned
-getters and methods are installed before entity factories run, without evaluating the getters or copying state.
-Initial rows are installed afterward: read collection contents from the returned getters/methods, not eagerly
-inside the methods factory.
+Functions in `getters` become readonly, non-enumerable accessor properties; they receive no arguments and
+run with the actual collection as `this`. `methods` functions use that same owner. Both can call item behavior,
+other methods and computed getters. Their native Views keep the full item behavior type.
+Declare `getters` and `methods` before `entity` for inference; use method syntax rather than arrows when using `this`.
+No handwritten extension interfaces, item types, explicit generic arguments, or casts are needed.
+Annotate scalar return types such as `: boolean` at recursive getter boundaries, as above.
 
-Inference follows a directed contract: collection factories access base row data; entity behavior can access the
-custom collection methods. Both factory contexts retain typed indexes, relations, config, metadata, loading and
-base collection operations. They do not expose entity behavior on records returned by those operations.
-For example, `gameObjects.require('a').isRestricted` is typed, but
-`gameObjects.restricted.rows[0].isRestricted` is not. Custom Views contain base row types; runtime still uses the
-same entities. Full mutual inference between collection methods and entity behavior is not supported by this form.
-Standalone `entity(data, factory?)` is unchanged.
+Inside returned entity behavior, `this.collection` is typed with the collection's getters, methods, indexes,
+relations, config, metadata and load arguments. The factory's `context.collection` retains base-record operations
+for initialization; use `this.collection` for the mutual behavior contract after attachment. On externally returned
+items the owner is exposed as `object`; the full contextual owner type applies inside the entity behavior.
+The existing non-enumerable owner property is shared, not a copied collection or additional state.
+Standalone entities have `collection === undefined` until attached.
 
-### Existing three-argument form
+Methods and getter descriptors are installed before entity factories run; getters are not evaluated during
+installation. Initial rows are inserted afterward, so defer collection-content reads to methods/getters.
 
-Use `collection(rows, behavior, options)` to add entity behavior. Pass `undefined` for behavior when you only need
-options. `relations` supplies related collections, and `meta` supplies application metadata such as UI labels. Both are
-available directly in the collection factory context and on the collection. The factory runs once per new row,
-including rows inserted through `add`, `set` or `load`. Updates and matching replacements retain the behavior.
-Without a factory, rows retain their data and receive only built-in metadata and methods.
-
-```ts
-import { collection } from 'entitymate'
-
-const categories = collection([{ id: 'tools', name: 'Tools' }])
-const products = collection(
-  [{ id: 'drill', categoryId: 'tools' }],
-  ({ row, relations, meta }) => ({
-    get categoryLabel() {
-      const { name } = relations.categories.get(row.categoryId) ?? {}
-
-      return name === undefined ? undefined : `${meta.categoryPrefix}: ${name}`
-    },
-  }),
-  { relations: { categories }, meta: { categoryPrefix: 'Category' } }
-)
-
-products.require('drill').categoryLabel // 'Category: Tools'
-```
-
-In this form, use the `options.methods` object for collection methods and getters. Use `ReturnType<typeof factory>` when a type
-needs the behavior returned by a named factory. Each factory returns a plain behavior object, not an `entity()` result.
+`relations` supplies related collections and `meta` supplies application metadata. Both are available in the
+entity factory context and on the collection. The entity factory runs once per new row, including `add`, `set`
+and `load`; updates and matching replacements retain the behavior. Without `entity`, rows receive only built-ins.
+There is one declaration form: `collection(rows, definition?)`. An omitted definition means built-in behavior only.
 
 ### Public model types
 
@@ -281,54 +276,27 @@ import { collection } from 'entitymate'
 const createInventory = () =>
   collection([{ id: 'tool', count: 1 }], {
     cacheBy: { count: { unique: true } },
-    methods: (collection) => ({
+    methods: {
       first() {
-        return collection.require(collection.ids[0])
+        return this.require(this.ids[0])
       },
-    }),
+    },
   })
 
 type Inventory = ReturnType<typeof createInventory>
 type InventoryItem = Inventory['rows'][number]
 ```
 
-For separately declared object-form options, `CollectionDefinition<Row>` describes the new definition.
-`CollectionOptions` and `CollectionFactory` describe the existing three-argument form. Prefer inference for ordinary
-creation; import structural types only for shared consumers or explicitly declared contracts:
+`CollectionDefinition<Row>` describes a separately declared definition; ordinary calls infer it from implementation.
+`CollectionContract` describes the resulting collection, `CollectionItem` its records, and `CollectionContext`
+the initialization context. Standalone entities use `EntityItem`, `EntityContext`, and `EntityFactory`.
 
-```ts
-import {
-  type CollectionContract,
-  type CollectionFactory,
-  type CollectionItem,
-  type CollectionOptions,
-  type EntityItem,
-} from 'entitymate'
-
-type Row = { id: string; count: number }
-type Behavior = { readonly doubled: number }
-type Inventory = CollectionContract<Row>
-type InventoryItem = CollectionItem<Row, Behavior>
-type StandaloneItem = EntityItem<Row, Behavior>
-
-const behavior: CollectionFactory<Row, {}, undefined, [], Behavior> = ({ row }) => ({
-  get doubled() {
-    return row.count * 2
-  },
-})
-const options: CollectionOptions<Row> = {}
-```
-
-`CollectionContract`, `CollectionDefinition`, and legacy `CollectionOptions` take parameters in factory order:
-`Row, Definitions = {}, Links = {}, Config = undefined, Methods = {}, Args = [], Behavior = {}, Meta = undefined`.
-The contract includes `Methods`; a bare `CollectionContract<Row>` describes a collection with no declared indexes
-or custom methods. `CollectionItem<Row, Behavior = {}>` includes `_id` and tracked entity operations.
-`CollectionContext<Row, Links = {}, Config = undefined, Args = [], Meta = undefined>` describes the behavior context.
-`CollectionFactory` uses that same order with `Behavior = {}` before `Meta`.
-Its context exposes base row data and relations; use relations for cross-record behavior.
-Standalone types are `EntityItem<Row, Behavior = {}>`, `EntityContext<Row>`, and `EntityFactory<Row, Behavior = {}>`.
-All are type-only exports; `collection()` returns the structural contract without private class fields.
-Prefer inferred domain types; do not copy collection methods into handwritten interfaces.
+`CollectionContract` and `CollectionDefinition` share parameter order:
+`Row, Definitions = {}, Links = {}, Config = undefined, Methods = {}, Args = [], Behavior = {}, Meta = undefined, Getters = {}`.
+The contract includes methods and computed getter values. `CollectionItem<Row, Behavior = {}, Owner = object>`
+includes tracked operations and the readonly owner; the entity behavior's contextual `this` supplies its full type.
+`CollectionContext<Row, Links = {}, Config = undefined, Args = [], Meta = undefined, Definitions = {}>`
+provides exact indexed base-record operations for initialization. Prefer inferred concrete models over repeated interfaces.
 
 ### Apply a domain change with one patch
 
@@ -336,14 +304,20 @@ Prefer inferred domain types; do not copy collection methods into handwritten in
 import { collection } from 'entitymate'
 
 type Status = 'pending' | 'completed' | 'cancelled'
-type Operation = { id: string; status: Status; reservedHexIds: string[] }
+type Operation = {
+  id: string
+  status: Status
+  reservedHexIds: string[]
+}
 
 const rows: Operation[] = [{ id: 'build', status: 'pending', reservedHexIds: ['a1'] }]
-const operations = collection(rows, () => ({
-  transition(status: Exclude<Status, 'pending'>) {
-    this.update({ status, reservedHexIds: [] })
-  },
-}))
+const operations = collection(rows, {
+  entity: () => ({
+    transition(status: Exclude<Status, 'pending'>) {
+      this.update({ status, reservedHexIds: [] })
+    },
+  }),
+})
 
 operations.require('build').transition('completed')
 operations.rollback('build') // Restores both status and reservations.
@@ -355,23 +329,23 @@ A toast can store its message in the row and hold the DOM node in the behavior c
 
 ```ts
 import { collection } from 'entitymate'
-
-const toasts = collection([{ id: 'saved', message: 'Saved' }], ({ row }) => {
-  let node: HTMLElement | undefined
-
-  return {
-    show(container: HTMLElement) {
-      if (node === undefined) {
-        node = document.createElement('div')
-        node.textContent = row.message
-        container.append(node)
-      }
-    },
-    dismiss() {
-      node?.remove()
-      node = undefined
-    },
-  }
+const toasts = collection([{ id: 'saved', message: 'Saved' }], {
+  entity: ({ row }) => {
+    let node: HTMLElement | undefined
+    return {
+      show(container: HTMLElement) {
+        if (node === undefined) {
+          node = document.createElement('div')
+          node.textContent = row.message
+          container.append(node)
+        }
+      },
+      dismiss() {
+        node?.remove()
+        node = undefined
+      },
+    }
+  },
 })
 
 toasts.require('saved').show(document.body)

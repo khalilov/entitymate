@@ -53,13 +53,20 @@ describe('entity mutations', () => {
   })
 
   it('checks unique keys before applying set, update or flush and rolls back a batch deletion', () => {
-    type Row = { id: string; meta: { code?: string; note?: string }; rank: number }
+    type Row = {
+      id: string
+      meta: {
+        code?: string
+        note?: string
+      }
+      rank: number
+    }
 
     const rows: Row[] = [
       { id: 'a', meta: { code: 'a', note: 'keep' }, rank: 1 },
       { id: 'b', meta: {}, rank: 2 },
     ]
-    const records = collection(rows, undefined, {
+    const records = collection(rows, {
       cacheBy: { code: { unique: true, select: ({ meta }) => meta.code ?? 'default' } },
     })
     const item = records.require('a')
@@ -92,7 +99,6 @@ describe('entity mutations', () => {
         { id: 'a', count: 1 },
         { id: 'b', count: 2 },
       ],
-      undefined,
       { cacheBy: { count: {} } }
     )
     const item = records.require('a')
@@ -123,8 +129,7 @@ describe('entity mutations', () => {
     const item = entity({ id: 'a', count: 1 })
 
     item.set('count', 2)
-
-    const records = collection([item], undefined, { cacheBy: { count: { unique: true } } })
+    const records = collection([item], { cacheBy: { count: { unique: true } } })
 
     expect(item._raw.count).toBe(1)
     item.update({ count: 3 })
@@ -154,7 +159,11 @@ describe('entity mutations', () => {
     expect(item._current).toEqual(item._raw)
     expect(item._previous).toBeUndefined()
     expect(() => entity({}, () => ({ set() {} }))).toThrow('conflicts with property set')
-    expect(() => collection([{ id: 'b' }], () => ({ update() {} }))).toThrow('conflicts with property update')
+    expect(() =>
+      collection([{ id: 'b' }], {
+        entity: () => ({ update() {} }),
+      })
+    ).toThrow('conflicts with property update')
     expect(() => entity({ flush: 1 })).toThrow('metadata conflicts with property flush')
   })
 

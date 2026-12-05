@@ -41,7 +41,12 @@ describe.each(['standalone', 'collection'])('belongsTo: %s', (kind) => {
   it('preserves behavior overrides', () => {
     const row = { id: 'a' }
     const behavior = () => ({ belongsTo: (value: string) => value === 'custom' })
-    const item = kind === 'standalone' ? entity(row, behavior) : collection([row], behavior).require('a')
+    const item =
+      kind === 'standalone'
+        ? entity(row, behavior)
+        : collection([row], {
+            entity: behavior,
+          }).require('a')
 
     expect(item.belongsTo('custom')).toBe(true)
     expect(item.belongsTo('other')).toBe(false)

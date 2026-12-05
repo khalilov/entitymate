@@ -1,25 +1,27 @@
 import { collection } from '../src'
 
 export const gameObjects = collection([{ id: 'a', meta: { status: 'composed' } }], {
+  getters: {
+    restricted() {
+      return this.getBy('meta.status', 'composed')
+    },
+  },
   cacheBy: { id: { unique: true }, 'meta.status': {} },
   config: { limit: 10 },
   meta: { prefix: 'Object' },
   relations: { owners: collection([{ id: 'owner', name: 'Owner' }]) },
   load: async (scope: string) => [{ id: scope, meta: { status: 'composed' } }],
-  methods: (collection) => ({
-    get restricted() {
-      return collection.getBy('meta.status', 'composed')
-    },
+  methods: {
     hasStatus(status: string) {
-      return collection.getBy('meta.status', status).total > 0
+      return this.getBy('meta.status', status).total > 0
     },
-  }),
+  },
   entity: ({ row, collection, relations, meta }) => ({
-    get isRestricted() {
-      return collection.restricted.ids.includes(row.id)
+    get isRestricted(): boolean {
+      return this.collection.restricted.ids.includes(row.id)
     },
-    hasStatus() {
-      return collection.hasStatus(row.meta.status)
+    hasStatus(): boolean {
+      return this.collection.hasStatus(row.meta.status)
     },
     get ownerLabel() {
       return `${meta.prefix}: ${relations.owners.require('owner').name}`
@@ -41,9 +43,9 @@ export const gameObjects = collection([{ id: 'a', meta: { status: 'composed' } }
       // @ts-expect-error Config stays typed.
       collection.config.limit.toUpperCase()
       // @ts-expect-error Unknown collection getter.
-      collection.unknownGetter
+      this.collection.unknownGetter
       // @ts-expect-error Invalid custom method argument.
-      collection.hasStatus(1)
+      this.collection.hasStatus(1)
       // @ts-expect-error Invalid index value.
       collection.getBy('meta.status', 1)
       // @ts-expect-error Unknown index.
@@ -64,17 +66,17 @@ const wrongId: number = gameObjects.restricted.ids[0]
 void [result, method, ids, wrongResult, wrongMethod, wrongId]
 
 const ownerLabel: string = gameObjects.require('a').ownerLabel
-// @ts-expect-error The directed contract exposes base items from collection methods.
+// Native Views retain entity behavior.
 gameObjects.restricted.rows[0].isRestricted
 void ownerLabel
 
 const plain = collection([{ id: 'plain' }], {})
-const methodsOnly = collection([{ id: 'methods' }], {
-  methods: (collection) => ({
-    get count() {
-      return collection.total
+const gettersOnly = collection([{ id: 'methods' }], {
+  getters: {
+    count() {
+      return this.total
     },
-  }),
+  },
 })
 const entityOnly = collection([{ id: 'entity' }], {
   entity: ({ row }) => ({
@@ -84,5 +86,5 @@ const entityOnly = collection([{ id: 'entity' }], {
   }),
 })
 plain.require('plain').id.toUpperCase()
-methodsOnly.count.toFixed()
+gettersOnly.count.toFixed()
 entityOnly.require('entity').label.toUpperCase()

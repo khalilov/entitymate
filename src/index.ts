@@ -6,8 +6,6 @@ export {
   type CollectionDefinition,
   type CollectionItem,
   type CollectionContext,
-  type CollectionFactory,
-  type CollectionOptions,
   type EntityContext,
   type EntityFactory,
   type EntityItem,

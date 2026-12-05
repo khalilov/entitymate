@@ -4,8 +4,7 @@ import {
   type CollectionContract,
   type CollectionItem,
   type CollectionContext,
-  type CollectionFactory,
-  type CollectionOptions,
+  type CollectionDefinition,
   type EntityItem,
   type EntityContext,
   type EntityFactory,
@@ -20,14 +19,29 @@ const behavior = () => ({
   },
 })
 const readLabel = ({ label, setLabel }: ReturnType<typeof behavior>) => setLabel(label)
-
-readLabel(collection([{ id: 'tools' }], behavior).require('tools')).toFixed()
+readLabel(
+  collection([{ id: 'tools' }], {
+    entity: behavior,
+  }).require('tools')
+).toFixed()
 
 const categories = collection([{ id: 'tools', name: 'Tools' }])
 const rows = [{ sku: 'drill', details: { category: { id: 'tools' }, brand: 'Makita' } }]
-const products = collection(
-  rows,
-  ({ row, meta, relations }) => ({
+const products = collection(rows, {
+  cacheBy: {
+    sku: { unique: true },
+    'details.category.id': {},
+    brand: (row) => row.details.brand,
+  },
+  relations: { categories },
+  config: { limit: 10 },
+  meta: { label: 'Products' },
+  methods: {
+    limit() {
+      return this.config.limit
+    },
+  },
+  entity: ({ row, meta, relations }) => ({
     get caption() {
       return meta.label.toUpperCase()
     },
@@ -35,22 +49,7 @@ const products = collection(
       return relations.categories.get(row.details.category.id)
     },
   }),
-  {
-    cacheBy: {
-      sku: { unique: true },
-      'details.category.id': {},
-      brand: (row) => row.details.brand,
-    },
-    relations: { categories },
-    config: { limit: 10 },
-    meta: { label: 'Products' },
-    methods: {
-      limit() {
-        return this.config.limit
-      },
-    },
-  }
-)
+})
 
 products.limit().toFixed()
 products.ids[0].toUpperCase()
@@ -92,7 +91,9 @@ standalone.label.toUpperCase()
 standalone.setLabel('Tools').toFixed()
 const standaloneBehavior: ReturnType<typeof behavior> = standalone
 standaloneBehavior.label.toUpperCase()
-const nested = collection([{ id: 'nested' }], () => ({ details: standalone }))
+const nested = collection([{ id: 'nested' }], {
+  entity: () => ({ details: standalone }),
+})
 nested.require('nested').details.label.toUpperCase()
 
 standalone.doubled.toFixed()
@@ -141,11 +142,22 @@ standalone.belongsTo({ count: 2 }, { strict: 'any' })
 standalone.belongsTo({ count: '2' }, ownershipOptions)
 // @ts-expect-error Options preserve property path validation.
 standalone.belongsTo({ missing: 2 }, ownershipOptions)
-
-type PublicRow = { id: string; count: number }
-type PublicBehavior = { doubled: number; increment(): void }
-type PublicDefinitions = { count: { unique: true } }
-type PublicMethods = { first(): CollectionItem<PublicRow, PublicBehavior> }
+type PublicRow = {
+  id: string
+  count: number
+}
+type PublicBehavior = {
+  doubled: number
+  increment(): void
+}
+type PublicDefinitions = {
+  count: {
+    unique: true
+  }
+}
+type PublicMethods = {
+  first(): CollectionItem<PublicRow, PublicBehavior>
+}
 type PublicCollection = CollectionContract<
   PublicRow,
   PublicDefinitions,
@@ -155,24 +167,31 @@ type PublicCollection = CollectionContract<
   [],
   PublicBehavior
 >
-const publicBehavior: CollectionFactory<PublicRow, {}, undefined, [], PublicBehavior> = ({ row }) => ({
-  get doubled() {
-    return row.count * 2
-  },
-  increment() {
-    this.set('count', this.count + 1)
-  },
-})
-const publicOptions: CollectionOptions<PublicRow, PublicDefinitions, {}, undefined, PublicMethods, [], PublicBehavior> =
-  {
-    cacheBy: { count: { unique: true } },
-    methods: {
-      first() {
-        return this.require(this.ids[0])
-      },
+const publicDefinition: CollectionDefinition<
+  PublicRow,
+  PublicDefinitions,
+  {},
+  undefined,
+  PublicMethods,
+  [],
+  PublicBehavior
+> = {
+  cacheBy: { count: { unique: true } },
+  methods: {
+    first() {
+      return this.require(this.ids[0])
     },
-  }
-const createPublicCollection = () => collection([{ id: 'a', count: 1 }], publicBehavior, publicOptions)
+  },
+  entity: ({ row }) => ({
+    get doubled() {
+      return row.count * 2
+    },
+    increment() {
+      this.set('count', this.count + 1)
+    },
+  }),
+}
+const createPublicCollection = () => collection([{ id: 'a', count: 1 }], publicDefinition)
 const publicCollection: PublicCollection = createPublicCollection()
 const structuralCollection: ReturnType<typeof createPublicCollection> = {
   ...publicCollection,

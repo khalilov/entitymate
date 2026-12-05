@@ -14,27 +14,37 @@ Movement command FIFOs, render queues, and snapshot buffers have their own order
 
 ## Public API
 
-`collection(rows, definition)` accepts an object with optional `cacheBy`, `relations`, `config`, `meta`, `load`,
-`derive`, `methods`, and `entity`. `methods: collection => extension` receives the actual collection once, after
-configuration and index definitions are initialized but before initial rows are inserted. The returned descriptors
-are installed before entity behavior is created; getters are not evaluated during installation. Collection method
-name conflicts are rejected as in the existing form. No extra collection, state copy, or delayed replacement of the
-owner is created. The factory should capture the collection and defer content reads to returned getters/methods.
-`entity: context => behavior` has the same lifecycle and state ownership as the existing behavior factory.
-Both fields are optional; an empty definition creates a collection with only built-in behavior.
+`collection(rows, definition)` accepts `cacheBy`, `relations`, `config`, `meta`, `load`, `derive`,
+`getters`, `methods`, and `entity`. In the mutual form, `getters` contains zero-argument functions installed
+as readonly non-enumerable accessor properties, and `methods` is an ordinary object. Their `this` is the
+actual collection, with full item behavior on lookups and native Views. Getters may read other getters
+and methods. String and symbol getter keys are supported; collisions with built-ins or methods throw.
 
-Object-form type inference is directed: methods factories receive collection operations over `Identified<Row>`;
-entity factories receive those same operations plus the inferred custom `Methods`. Both retain exact indexes,
-relations, config, metadata and load arguments. The resulting collection exposes `CollectionItem<Row, Behavior>`
-through its built-in operations. Custom methods retain their inferred return types, including native Views over
-base records. Their View items and factory-local lookups do not expose entity behavior or overridable built-ins.
-Declare `methods` before `entity` for inference. Full mutual inference between collection methods and entity
-behavior is not supported. No explicit generic arguments, manually repeated method contracts, or casts are
-required at the call site.
+`entity: context => behavior` returns ordinary per-record behavior. Its contextual `this.collection`
+includes collection methods, computed getter values, exact indexes, relations, config, metadata and load arguments.
+The factory's `context.collection` provides exact indexed base-record operations without custom extensions;
+this avoids a context-parameter inference cycle. External Item types expose the owner as `object` unless
+an explicit `CollectionItem` owner parameter is supplied; full owner inference applies to contextual `this`.
+No copied state, extra collection or temporary entity is created. The existing non-enumerable owner property
+is used; standalone entities return `undefined` until attached. Owner metadata never enters snapshots.
+
+Declare `getters` and `methods` before `entity` for inference. Scalar getters participating in recursive
+dependencies may need explicit return annotations, such as `get isRestricted(): boolean`.
+No handwritten extension interfaces, repeated behavior declarations, casts or explicit generics are needed.
+
+Method and getter descriptors are installed before initial entities are created, without evaluating getters.
+Initial rows are inserted afterward. Defer content reads to returned methods and getters; custom methods/getters
+share the actual collection owner. Existing behavior identity, indexes, loading, derivation and rollback apply.
 
 The package exports the `collection` and `entity` factories. The collection owns order, indexes, and loading. Each entity stores snapshots and prepares record changes. The collection applies those changes after checking the indexes.
 
-`collection(rows, behavior?, options?)` accepts plain objects and class instances and preserves their identity and prototypes. The second argument is a behavior factory with a typed context. Pass `undefined` for behavior when supplying options alone. `entity(data, factory?)` creates an entity from real data. Both factories return ordinary behavior objects, preserving method and getter descriptors without evaluating getters. Use `ReturnType<typeof factory>` for the behavior type. Collection creation uses one state owner per row; no temporary Entity is created for descriptors. `options.methods` adds collection methods, `config` holds application settings, and `relations` supplies other collection instances. The collection passes `meta` by reference to the context. Use it for application metadata such as UI settings. It defaults to `undefined`.
+`collection(rows, definition?)` accepts plain objects and class instances and preserves their identity and prototypes.
+The optional definition contains collection getters/methods, the entity behavior factory, indexes, relations,
+config, metadata, loading and derivation. `entity(data, factory?)` creates standalone entities independently.
+Behavior factories return ordinary objects and preserve their descriptors without evaluating getters.
+Collection creation uses one state owner per row; no temporary Entity is created for descriptors.
+The collection passes `meta` by reference; it defaults to `undefined`. There are no positional behavior/options
+arguments or methods-factory declaration variants.
 
 The collection uses a string `_id` if present, falls back to a string `id`, then generates an ID with Nano ID. It defines `_id` on the original object as an own, enumerable, non-writable property. Persist the snapshot and key as `{ ...item._current, _id: item._id }`. `get`, `require`, `update`, `rollback`, and `remove` use `_id`. `add` rejects duplicates. `upsert` updates a matching record in place or appends a new one. `set` reconciles by key, sets the new order, and preserves matching instances.
 
@@ -144,7 +154,8 @@ An empty set of criteria, including after filtering, always returns `false` in e
 Empty paths, selection syntax, missing paths, and paths resolving to `undefined` do not match.
 Calls without options retain the previous behavior. A `belongsTo` already supplied by the record or its behavior takes precedence.
 
-`relations` supplies related collections. Getters synchronously read live record fields through `context.row` and related data through `context.relations`. Use `context.meta` for metadata and `context.collection` for the owning collection. The existing three-argument form's context `collection.getBy` returns a general lookup type; the object form preserves exact index names, value types, and unique/grouped results. Calling `getBy` on the typed collection distinguishes unique indexes from grouped indexes. Use snapshots for persistence and history.
+`relations` supplies related collections. Getters synchronously read live record fields through `context.row` and related data through `context.relations`. Use `context.meta` for metadata, `context.collection` for initialization-time base operations, and
+`this.collection` inside the new form's returned entity behavior for the full collection contract. The context preserves exact index names, value types, and unique/grouped results. Calling `getBy` on the typed collection distinguishes unique indexes from grouped indexes. Use snapshots for persistence and history.
 
 `derive` builds a read-only view from related collection items with distinct `_id` values. Changes to any source mark its indexes for rebuilding on the next read. Call `dispose()` to unsubscribe when the view is no longer needed.
 
@@ -160,19 +171,17 @@ Verify plain records, class instances, grouped lookup, unique conflicts, rollbac
 
 ## Public structural types
 
-`collection()` returns `CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>`.
-The contract contains all collection operations and intersects `Methods`; it exposes no private class state.
-`CollectionOptions` describes the existing three-argument form and uses the same parameter order, defaults, and
-contextual `this` contract. `CollectionDefinition` uses the same parameter order and defaults for the object form,
-with methods/entity factories and the directed context contract described above.
-Both require `Row extends object`; remaining defaults are `{}`, `{}`, `undefined`, `{}`, `[]`, `{}`, `undefined`.
-`CollectionItem<Row, Behavior = {}>` describes an attached entity with `_id`, row snapshots, mutations,
-and built-in predicates/projections unless overridden by row or behavior.
-`CollectionContext<Row, Links = {}, Config = undefined, Args = [], Meta = undefined>` names the existing factory
-context: snapshots, `_id`, readonly `row`, `relations`, `meta`, and the base-row collection access contract.
-`CollectionFactory<Row, Links = {}, Config = undefined, Args = [], Behavior = {}, Meta = undefined>` retains
-context inference protection and contextual `this: CollectionItem<Row, Behavior>`.
-Standalone exports remain `EntityItem<Row, Behavior = {}>`, `EntityContext<Row>`, and `EntityFactory<Row, Behavior = {}>`.
-These are structural, type-only exports from the package root; implementation classes remain internal.
-For a concrete domain factory, prefer `ReturnType<typeof createInventory>` and `Inventory['rows'][number]`.
-Do not manually duplicate collection operations in application contracts.
+`collection()` returns `CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta, Getters>`.
+`CollectionDefinition` describes its only declaration format and uses the same parameter order and defaults:
+`Row extends object`, `{}`, `{}`, `undefined`, `{}`, `[]`, `{}`, `undefined`, `{}`.
+The contract exposes collection operations, custom methods and readonly computed getter values, without private class state.
+
+`CollectionItem<Row, Behavior = {}, Owner = object>` describes an attached entity with its readonly owner,
+`_id`, snapshots, mutations and built-in predicates/projections unless overridden by row or behavior.
+`CollectionContext<Row, Links = {}, Config = undefined, Args = [], Meta = undefined, Definitions = {}>`
+provides snapshots, `_id`, readonly `row`, `relations`, `meta`, and exact indexed base-record operations.
+The definition contextually types returned entity behavior with the full owner through `this.collection`.
+Standalone exports are `EntityItem<Row, Behavior = {}>`, `EntityContext<Row>`, and `EntityFactory<Row, Behavior = {}>`.
+
+Use `ReturnType<typeof createInventory>` and `Inventory['rows'][number]` for concrete domain models.
+Do not repeat built-in operations or extension implementations in handwritten contracts.

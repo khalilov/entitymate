@@ -12,7 +12,6 @@ describe('collection', () => {
         { id: 'c', kind: 'x', name: 'Z', date },
         { id: 'd', kind: 'x', name: 'Z', date },
       ],
-      undefined,
       { cacheBy: { kind: {} } }
     )
     const group = records.getBy('kind', 'x')
@@ -60,7 +59,6 @@ describe('collection', () => {
         { id: 'a', group: 'tools', rank: 2 },
         { id: 'b', group: 'tools', rank: 1 },
       ],
-      undefined,
       { cacheBy: { group: {} } }
     )
     const tools = records.getBy('group', 'tools')
@@ -94,7 +92,6 @@ describe('collection', () => {
         { _id: 'b', group: 'tools', rank: 1 },
         { _id: 'c', group: 'other', rank: 1 },
       ],
-      undefined,
       { cacheBy: { group: {} } }
     )
     const tools = records.getBy('group', 'tools')
@@ -116,7 +113,6 @@ describe('collection', () => {
         { _id: 'a', id: 'domain-a', group: 'tools' },
         { _id: 'b', id: 'domain-b', group: 'tools' },
       ],
-      undefined,
       { cacheBy: { group: {} } }
     )
     const tools = records.getBy('group', 'tools')
@@ -143,7 +139,6 @@ describe('collection', () => {
         { id: 'b', group: 'garden' },
         { id: 'c', group: 'tools' },
       ],
-      undefined,
       { cacheBy: { group: {} } }
     )
     const tools = records.getBy('group', 'tools')
@@ -161,8 +156,12 @@ describe('collection', () => {
     records.remove('c')
     expect(records.ids).toEqual(['b', 'a'])
     expect(tools.ids).toEqual(['a'])
-    expect(collection<{ id: string }>([]).ids).toEqual([])
-    expect(() => collection([], undefined, { methods: { ids: () => [] } })).toThrow('conflicts')
+    expect(
+      collection<{
+        id: string
+      }>([]).ids
+    ).toEqual([])
+    expect(() => collection([], { methods: { ids: () => [] } })).toThrow('conflicts')
   })
 
   it('normalizes live records through extract mappings', () => {
@@ -171,11 +170,13 @@ describe('collection', () => {
         { userId: 'u1', name: 'Ada', meta: { rank: 1 } },
         { userId: 'u2', name: 'Grace', meta: { rank: 2 } },
       ],
-      ({ row }) => ({
-        get label() {
-          return `${row.name}:${row.meta.rank}`
-        },
-      })
+      {
+        entity: ({ row }) => ({
+          get label() {
+            return `${row.name}:${row.meta.rank}`
+          },
+        }),
+      }
     )
     const [first] = records.rows
     const normalized = first.normalize({
@@ -186,7 +187,9 @@ describe('collection', () => {
       fallback: ['absent', 'name'],
     })
     const byUser = records.normalize('userId', { name: 'name', label: 'label' })
-    const custom = collection([{ userId: 'u3' }], () => ({ normalize: () => ({ custom: true }) }))
+    const custom = collection([{ userId: 'u3' }], {
+      entity: () => ({ normalize: () => ({ custom: true }) }),
+    })
 
     expect(normalized).toEqual({
       id: 'u1',
@@ -206,13 +209,22 @@ describe('collection', () => {
   })
 
   it('updates a nested path atomically and rolls back created containers', () => {
-    type Row = { id: string; meta: { label: string; samples?: { value: number }[]; owner?: string } }
+    type Row = {
+      id: string
+      meta: {
+        label: string
+        samples?: {
+          value: number
+        }[]
+        owner?: string
+      }
+    }
 
     const rows: Row[] = [
       { id: 'a', meta: { label: 'A' } },
       { id: 'b', meta: { label: 'B', owner: 'taken' } },
     ]
-    const records = collection(rows, undefined, { cacheBy: { 'meta.owner': { unique: true } } })
+    const records = collection(rows, { cacheBy: { 'meta.owner': { unique: true } } })
     const item = records.require('a')
 
     records.update('a', 'meta.samples[0].value', 1)
@@ -265,7 +277,9 @@ describe('collection', () => {
   it('matches all own paths against live data and preserves custom predicates', () => {
     const records = collection([{ id: 'a', owner: null, cargo: [{ count: 0 }], pending: false }])
     const item = records.require('a')
-    const custom = collection([{ id: 'b' }], () => ({ belongsTo: (owner: string) => owner === 'custom' }))
+    const custom = collection([{ id: 'b' }], {
+      entity: () => ({ belongsTo: (owner: string) => owner === 'custom' }),
+    })
 
     expect(item.belongsTo({ _id: 'a', owner: null, 'cargo[0].count': 0, pending: false })).toBe(true)
     expect(item.belongsTo({ id: 'wrong', owner: null })).toBe(false)
@@ -286,7 +300,6 @@ describe('collection', () => {
         { id: 'a', group: 'tools', count: 1 },
         { id: 'b', group: 'tools', count: 2 },
       ],
-      undefined,
       { cacheBy: { group: {} } }
     )
     const a = records.update('a', { count: 3 })
@@ -317,7 +330,7 @@ describe('collection', () => {
       { id: 'a', sku: '1', details: { category: 'tools', brand: 'Makita' } },
       { id: 'b', sku: '2', details: { category: 'tools', brand: 'Bosch' } },
     ]
-    const products = collection(rows, undefined, {
+    const products = collection(rows, {
       cacheBy: {
         sku: { unique: true },
         'details.category': {},
@@ -355,7 +368,6 @@ describe('collection', () => {
         { id: 'a', code: 'x' },
         { id: 'b', code: 'y' },
       ],
-      undefined,
       {
         cacheBy: { code: { unique: true } },
       }
@@ -382,7 +394,10 @@ describe('collection', () => {
   })
 
   it('rejects duplicate IDs, repeated references, and sparse replacements before applying changes', () => {
-    const row: { id?: string; code: string } = { id: 'a', code: 'original' }
+    const row: {
+      id?: string
+      code: string
+    } = { id: 'a', code: 'original' }
     const pending = { code: 'new' }
     const records = collection([row])
     const sparse = Array<typeof row>(2)
@@ -415,15 +430,15 @@ describe('collection', () => {
     const related = collection([{ id: 'category', name: 'Tools' }])
     const input = new Product(1)
     const meta = { label: 'Category' }
-    const records = collection(
-      [input],
-      ({ relations, meta }) => ({
+    const records = collection([input], {
+      relations: { related },
+      meta,
+      entity: ({ relations, meta }) => ({
         get category() {
           return `${meta.label}: ${relations.related.get('category')?.name}`
         },
       }),
-      { relations: { related }, meta }
-    )
+    })
     const [product] = records.rows
 
     expect(product).toBe(input)
@@ -440,7 +455,9 @@ describe('collection', () => {
   })
 
   it('treats an empty load as ready and keeps committed rows on failure', async () => {
-    const records = collection<{ id: string }>([], undefined, {
+    const records = collection<{
+      id: string
+    }>([], {
       load: async () => [],
     })
     const states: boolean[] = []
@@ -452,8 +469,7 @@ describe('collection', () => {
     await expect(records.load()).resolves.toEqual([])
     expect(records.ready).toBe(true)
     expect(states).toEqual([true, false])
-
-    const failing = collection([{ id: 'a' }], undefined, {
+    const failing = collection([{ id: 'a' }], {
       load: async () => {
         throw new Error('offline')
       },
@@ -469,7 +485,7 @@ describe('collection', () => {
   it('refreshes a derived index after either source changes', () => {
     const signed = collection([{ id: 'signed', state: 'done' }])
     const drafts = collection([{ id: 'draft', state: 'open' }])
-    const docs = collection([], undefined, {
+    const docs = collection([], {
       relations: { signed, drafts },
       derive: ({ signed, drafts }) => [...signed, ...drafts],
       cacheBy: { state: {} },
@@ -485,10 +501,13 @@ describe('collection', () => {
 })
 
 it('keeps the latest load and rejects a snapshot that races with a local edit', async () => {
-  type Row = { id: string; value: number }
+  type Row = {
+    id: string
+    value: number
+  }
 
   const loads = new Map<number, (rows: Row[]) => void>()
-  const records = collection([{ id: 'a', value: 0 }], undefined, {
+  const records = collection([{ id: 'a', value: 0 }], {
     load: (ticket: number) =>
       new Promise<Row[]>((resolve) => {
         loads.set(ticket, resolve)
@@ -512,7 +531,10 @@ it('keeps the latest load and rejects a snapshot that races with a local edit', 
 })
 
 it('supports direct construction, subclassing, and factory shortcuts', () => {
-  class Products extends Collection<{ id: string; price: number }> {
+  class Products extends Collection<{
+    id: string
+    price: number
+  }> {
     get subtotal() {
       return this.rows.reduce((total, { price }) => total + price, 0)
     }
@@ -525,7 +547,9 @@ it('supports direct construction, subclassing, and factory shortcuts', () => {
       return 'product'
     },
   }
-  const enhanced = collection([{ id: 'b' }], () => definition)
+  const enhanced = collection([{ id: 'b' }], {
+    entity: () => definition,
+  })
 
   expect(enhanced).toBeInstanceOf(Collection)
   expect(enhanced.require('b').label).toBe('product')
@@ -586,7 +610,9 @@ describe('standalone entity', () => {
         return source.count
       },
     }))
-    const records = collection([{ id: 'a', inventory: [] }], () => ({ effectiveInventory: inventory }))
+    const records = collection([{ id: 'a', inventory: [] }], {
+      entity: () => ({ effectiveInventory: inventory }),
+    })
 
     expect(records.normalize('id', { count: 'effectiveInventory.count' }).a.count).toBe(10)
     expect(records.normalize('id', { inventory: 'effectiveInventory' }).a.inventory).toBe(inventory)
@@ -615,7 +641,7 @@ describe('standalone entity', () => {
         return `${row.count}:${_raw.count}`
       },
     }))
-    const records = collection([product], undefined, { cacheBy: { count: { unique: true } } })
+    const records = collection([product], { cacheBy: { count: { unique: true } } })
     const other = collection<typeof product>([])
 
     expect(records.require('a')).toBe(product)
@@ -640,15 +666,14 @@ describe('standalone entity', () => {
       },
     }))
     let calls = 0
-    const records = collection(
-      [{ id: 'b', code: 'taken' }],
-      () => {
+    const records = collection([{ id: 'b', code: 'taken' }], {
+      cacheBy: { code: { unique: true } },
+      entity: () => {
         calls += 1
 
         return {}
       },
-      { cacheBy: { code: { unique: true } } }
-    )
+    })
 
     expect(() => records.add(product)).toThrow('Duplicate index key')
     expect(product).not.toHaveProperty('_id')
@@ -671,8 +696,12 @@ describe('standalone entity', () => {
         return 'item'
       },
     })
-    const first = collection([{ id: 'a' }], factory)
-    const second = collection([{ id: 'b' }], factory)
+    const first = collection([{ id: 'a' }], {
+      entity: factory,
+    })
+    const second = collection([{ id: 'b' }], {
+      entity: factory,
+    })
     const standalone = entity({ id: 'c' }, factory)
 
     expect(first.require('a').label).toBe('item')
@@ -694,22 +723,27 @@ describe('standalone entity', () => {
   })
 
   it('creates behavior once per added row and keeps nested reads live through replacement and rollback', () => {
-    type Row = { id: number; inventory: { count: number }[] }
+    type Row = {
+      id: number
+      inventory: {
+        count: number
+      }[]
+    }
 
     let calls = 0
-    const records = collection([] as Row[], ({ row }) => {
-      const effectiveInventory = {
-        get count() {
-          return row.inventory.reduce((total, { count }) => total + count, 0)
-        },
-        get items() {
-          return row.inventory
-        },
-      }
-
-      calls += 1
-
-      return { effectiveInventory }
+    const records = collection([] as Row[], {
+      entity: ({ row }) => {
+        const effectiveInventory = {
+          get count() {
+            return row.inventory.reduce((total, { count }) => total + count, 0)
+          },
+          get items() {
+            return row.inventory
+          },
+        }
+        calls += 1
+        return { effectiveInventory }
+      },
     })
     const first = records.add({ id: 1, inventory: [{ count: 2 }] })
     const second = records.add({ id: 2, inventory: [] })

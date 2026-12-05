@@ -1,6 +1,6 @@
 import { type ExtractMapping } from 'objwalk'
 
-export type EntityItem<Row, Behavior = {}> = Row &
+export type EntityItem<Row, Behavior = {}> = { readonly collection: object | undefined } & Row &
   Behavior &
   State<Row> &
   EntityMutations<Row> &
@@ -108,16 +108,6 @@ export interface State<Row> {
   readonly _previous: Readonly<Row> | undefined
 }
 
-export interface Options<Row extends object, Definitions, Links, Config, Methods, Args extends unknown[], Meta> {
-  readonly cacheBy?: Definitions
-  readonly relations?: Links
-  readonly config?: Config
-  readonly meta?: Meta
-  readonly methods?: Methods
-  readonly load?: (...args: Args) => Promise<readonly Row[]>
-  readonly derive?: (relations: Links) => readonly Identified<Row>[]
-}
-
 export interface CollectionOperations<
   Row extends object,
   Item,
@@ -156,12 +146,18 @@ export interface CollectionOperations<
   load(...args: Args): Promise<readonly Item[]>
 }
 
-export type CollectionItem<Row, Behavior = {}> = Identified<Row & Behavior & State<Row>> &
+export type CollectionItem<Row, Behavior = {}, Owner = object> = { readonly collection: Owner } & Identified<
+  Row & Behavior & State<Row>
+> &
   EntityMutations<Row> &
   ('belongsTo' extends keyof Row | keyof Behavior ? {} : Ownership<Identified<Row>>) &
   ('normalize' extends keyof Row | keyof Behavior
     ? {}
     : { normalize(mapping: ExtractMapping): Record<string, unknown> })
+
+type GetterValues<Getters> = {
+  readonly [Name in keyof Getters]: Getters[Name] extends () => infer Value ? Value : never
+}
 
 export type CollectionContract<
   Row extends object,
@@ -172,7 +168,10 @@ export type CollectionContract<
   Args extends unknown[] = [],
   Behavior extends object = {},
   Meta = undefined,
-> = CollectionOperations<Row, CollectionItem<Row, Behavior>, Definitions, Links, Config, Args, Meta> & Methods
+  Getters extends object = {},
+> = CollectionOperations<Row, CollectionItem<Row, Behavior>, Definitions, Links, Config, Args, Meta> &
+  Methods &
+  GetterValues<Getters>
 
 export type CollectionContext<
   Row extends object,
@@ -180,41 +179,14 @@ export type CollectionContext<
   Config = undefined,
   Args extends unknown[] = [],
   Meta = undefined,
+  Definitions extends Indexes<Row> = {},
 > = State<Row> &
   Identified<object> & {
     readonly row: Readonly<Row>
     readonly relations: Links
     readonly meta: Meta
-    readonly collection: Omit<CollectionOperations<Row, Identified<Row>, {}, Links, Config, Args, Meta>, 'getBy'> & {
-      getBy(key: string, value: Key): Identified<Row> | View<Identified<Row>> | undefined
-    }
+    readonly collection: CollectionOperations<Row, Identified<Row>, Definitions, Links, Config, Args, Meta>
   }
-
-export type CollectionFactory<
-  Row extends object,
-  Links extends Relations = {},
-  Config = undefined,
-  Args extends unknown[] = [],
-  Behavior extends object = {},
-  Meta = undefined,
-> = (
-  context: NoInfer<CollectionContext<Row, Links, Config, Args, Meta>>
-) => Behavior & ThisType<CollectionItem<Row, Behavior>>
-
-export type CollectionOptions<
-  Row extends object,
-  Definitions extends Indexes<Row> = {},
-  Links extends Relations = {},
-  Config = undefined,
-  Methods extends object = {},
-  Args extends unknown[] = [],
-  Behavior extends object = {},
-  Meta = undefined,
-> = Options<Row, Definitions, Links, Config, Methods, Args, Meta> & {
-  readonly cacheBy?: Definitions & Indexes<NoInfer<Row>>
-  readonly methods?: Methods &
-    ThisType<CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>>
-}
 
 export type CollectionDefinition<
   Row extends object,
@@ -225,47 +197,28 @@ export type CollectionDefinition<
   Args extends unknown[] = [],
   Behavior extends object = {},
   Meta = undefined,
-> = Omit<Options<Row, Definitions, Links, Config, Methods, Args, Meta>, 'methods'> & {
+  Getters extends object = {},
+> = {
   readonly cacheBy?: Definitions & Indexes<NoInfer<Row>>
-  readonly methods?: (
-    collection: NoInfer<CollectionOperations<Row, Identified<Row>, Definitions, Links, Config, Args, Meta>>
-  ) => Methods
+  readonly relations?: Links
+  readonly config?: Config
+  readonly meta?: Meta
+  readonly load?: (...args: Args) => Promise<readonly Row[]>
+  readonly derive?: (relations: Links) => readonly Identified<Row>[]
+  readonly getters?: Getters &
+    NoInfer<Getters[keyof Getters] extends Function ? unknown : never> &
+    ThisType<CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta, Getters>>
+  readonly methods?: Methods &
+    NoInfer<Methods extends Function ? never : unknown> &
+    ThisType<CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta, Getters>>
   readonly entity?: (
-    context: NoInfer<
-      Omit<CollectionContext<Row, Links, Config, Args, Meta>, 'collection'> & {
-        readonly collection: CollectionOperations<Row, Identified<Row>, Definitions, Links, Config, Args, Meta> &
-          Methods
-      }
+    context: NoInfer<CollectionContext<Row, Links, Config, Args, Meta, Definitions>>
+  ) => Behavior &
+    ThisType<
+      CollectionItem<
+        Row,
+        Behavior,
+        CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta, Getters>
+      >
     >
-  ) => Behavior & ThisType<CollectionItem<Row, Behavior>>
-}
-
-export interface CollectionCreator {
-  <
-    Row extends object,
-    const Definitions extends Indexes<Row> = {},
-    const Links extends Relations = {},
-    Config = undefined,
-    Methods extends object = {},
-    Args extends unknown[] = [],
-    Behavior extends object = {},
-    Meta = undefined,
-  >(
-    rows: readonly Row[],
-    definition: CollectionDefinition<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
-  ): CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
-  <
-    Row extends object,
-    const Definitions extends Indexes<Row> = {},
-    const Links extends Relations = {},
-    Config = undefined,
-    Methods extends object = {},
-    Args extends unknown[] = [],
-    Behavior extends object = {},
-    Meta = undefined,
-  >(
-    rows: readonly Row[],
-    behavior?: CollectionFactory<Row, Links, Config, Args, Behavior, Meta>,
-    options?: CollectionOptions<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
-  ): CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>
 }

@@ -8,8 +8,6 @@ import {
   type CollectionContract,
   type CollectionDefinition,
   type CollectionItem,
-  type CollectionOptions,
-  type CollectionFactory,
   type Identified,
   type Index,
   type Indexes,
@@ -17,7 +15,6 @@ import {
   type View,
   type Key,
   type MapOrderOptions,
-  type Options,
   type PathValue,
   type Relations,
   type ResultCacheOptions,
@@ -42,14 +39,33 @@ export class Collection<
   Args extends unknown[] = [],
   Behavior extends object = {},
   Meta = undefined,
+  Getters extends object = {},
 > implements CollectionContract<Row, Definitions, Links, Config, {}, Args, Behavior, Meta> {
   readonly relations: Links
   readonly config: Config
   readonly meta: Meta
-  private readonly _options: Options<Row, Definitions, Links, Config, Methods, Args, Meta>
-  private readonly _behavior?:
-    | CollectionFactory<Row, Links, Config, Args, Behavior, Meta>
-    | CollectionDefinition<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>['entity']
+  private readonly _options: CollectionDefinition<
+    Row,
+    Definitions,
+    Links,
+    Config,
+    Methods,
+    Args,
+    Behavior,
+    Meta,
+    Getters
+  >
+  private readonly _behavior?: CollectionDefinition<
+    Row,
+    Definitions,
+    Links,
+    Config,
+    Methods,
+    Args,
+    Behavior,
+    Meta,
+    Getters
+  >['entity']
   private readonly _definitions: [string, Index<Row>][]
   private readonly _unique = new Set<string>()
   private readonly _subscriptions: (() => void)[] = []
@@ -69,18 +85,13 @@ export class Collection<
 
   constructor(
     rows: readonly Row[],
-    behavior?:
-      | CollectionFactory<Row, Links, Config, Args, Behavior, Meta>
-      | CollectionDefinition<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>['entity'],
-    options?: CollectionOptions<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>,
-    methodsFactory?: CollectionDefinition<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta>['methods']
+    definition: CollectionDefinition<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta, Getters> = {}
   ) {
-    const { cacheBy, relations = {} as Links, config, meta, methods, load, derive } = options ?? {}
+    const { cacheBy, relations = {} as Links, config, meta, methods, getters, entity, load, derive } = definition
     const definitions: Indexes<Row> = cacheBy ?? {}
-    let collectionMethods = methods
 
-    this._options = options ?? {}
-    this._behavior = behavior
+    this._options = definition
+    this._behavior = entity
     this.relations = relations
     this.config = config as Config
     this.meta = meta as Meta
@@ -99,12 +110,8 @@ export class Collection<
       { shallow: true, metadata: false }
     )
 
-    if (methodsFactory !== undefined) {
-      collectionMethods = methodsFactory(this)
-    }
-
-    for (const key of Reflect.ownKeys(collectionMethods ?? {})) {
-      const descriptor = Object.getOwnPropertyDescriptor(collectionMethods ?? {}, key)
+    for (const key of Reflect.ownKeys(methods ?? {})) {
+      const descriptor = Object.getOwnPropertyDescriptor(methods ?? {}, key)
 
       if (key in this) {
         throw new TypeError(`Collection method conflicts with property ${String(key)}`)
@@ -112,6 +119,15 @@ export class Collection<
       if (descriptor !== undefined) {
         Object.defineProperty(this, key, descriptor)
       }
+    }
+
+    for (const key of Reflect.ownKeys(getters ?? {})) {
+      const get = Reflect.get(getters ?? {}, key)
+
+      if (key in this) {
+        throw new TypeError(`Collection getter conflicts with property ${String(key)}`)
+      }
+      Object.defineProperty(this, key, { get })
     }
 
     if (derive === undefined) {
@@ -596,17 +612,7 @@ export class Collection<
         get _previous() {
           return state._previous
         },
-        // Custom descriptors are installed before any entity factory runs.
-        collection: this as unknown as CollectionContract<
-          Row,
-          Definitions,
-          Links,
-          Config,
-          Methods,
-          Args,
-          Behavior,
-          Meta
-        >,
+        collection: this,
         relations: this.relations,
         meta: this.meta,
       }

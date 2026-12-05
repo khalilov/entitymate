@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0]
+
+### Added
+
+- Mutual collection/item inference with `getters` and `methods` objects. Zero-argument getter functions become readonly properties; both collection extensions and their native Views retain item behavior. Returned entity behavior accesses the full owner through `this.collection` without handwritten extension contracts or casts.
+- `CollectionDefinition` is the single collection declaration contract; `CollectionContract` also carries the inferred computed getters.
+- Public owner metadata types: `CollectionItem` accepts an optional owner type; standalone entities expose `collection` as `object | undefined`. The runtime property already existed and remains non-enumerable and excluded from snapshots.
+
+### Changed
+
+- **Breaking:** collection creation uses only `collection(rows, definition?)`. Removed positional behavior/options, methods factories, their overloads and the public `CollectionFactoryDefinition`, `CollectionFactory`, and `CollectionOptions` types. Standalone `entity` remains available.
+- README, specification and bundled skill describe the mutual form, recursive scalar return annotations, initialization-time base context, and contextual owner typing limits.
+
 ## [0.9.0]
 
 ### Added
