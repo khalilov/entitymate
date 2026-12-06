@@ -6,6 +6,8 @@ export {
   type CollectionDefinition,
   type CollectionItem,
   type CollectionContext,
+  type DeepPatch,
+  type DeepUpdateOptions,
   type EntityContext,
   type EntityFactory,
   type EntityItem,

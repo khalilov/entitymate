@@ -102,10 +102,10 @@ Normalization reads nested fields and getters directly; it does not depend on en
 
 - `_raw` is the snapshot from entity creation (first insertion for plain rows). `_current` is the current snapshot. `_previous` is the snapshot from before the last successful entity mutation or collection `update` / `upsert`.
 - Reading a snapshot returns an independent copy of the record's own enumerable data properties. Class methods stay on the prototype and private state stays on the instance. Rollback covers record data. Record fields must support structured cloning and updates via property descriptors. The contract excludes proxies and enumerable accessors. The record must accept metadata on first insertion and belongs to one collection. `_raw`, `_current`, `_previous`, and `collection` are reserved metadata names. `set`, `update`, and `flush` are reserved mutation methods; row data and behavior cannot define them.
-- Entity `update` applies a shallow patch. Collection `rollback` restores and clears the previous snapshot. Collection `set` and successful `load` reset history for replaced records; entity `set` records history like other entity mutations.
+- Entity `update` applies a shallow patch by default. Collection `rollback` restores and clears the previous snapshot. Collection `set` and successful `load` reset history for replaced records; entity `set` records history like other entity mutations.
 - The collection checks key conflicts before changing data and indexes. Direct writes bypass history and indexes. Use entity or collection operations to change tracked data from application methods.
 
-`update(id, path, value)` writes one property using dot notation and explicit array indices. Missing parents are created according to the path. An existing parent with value `undefined` throws. Bracket indices require arrays. Incompatible, inherited, and unsafe paths throw. A write also throws if the updated path is absent from the resulting snapshot. Array indices beyond the current length may leave holes. The update validates indexes before applying the change, then records one rollback step. `update(id, patch)` retains its shallow patch semantics.
+`update(id, path, value)` writes one property using dot notation and explicit array indices. Missing parents are created according to the path. An existing parent with value `undefined` throws. Bracket indices require arrays. Incompatible, inherited, and unsafe paths throw. A write also throws if the updated path is absent from the resulting snapshot. Array indices beyond the current length may leave holes. The update validates indexes before applying the change, then records one rollback step. `update(id, patch)` applies a shallow patch.
 
 ## Entity mutations
 
@@ -115,7 +115,16 @@ entity, including its behavior. Their properties are non-enumerable. Behavior me
 `flush` accepts `string | string[]` so callers may delete missing paths without narrowing the declared row type.
 Deletion does not narrow the entity's static type; consumers must account for fields they remove.
 
-`set` uses the same strict path preparation as collection `update(id, path, value)`. `update` is a shallow patch.
+`set` uses the same strict path preparation as collection `update(id, path, value)`. `update(patch)` applies a shallow patch.
+
+`update(patch, { deep: true })` and `update(id, patch, { deep: true })` accept a `DeepPatch<Row>` and use
+Objwalk `merge` on a detached copy of the current snapshot. The root patch is a plain object. When both values
+at a field are plain objects (including null-prototype objects), their fields merge recursively. Otherwise the
+supplied value replaces the field, including arrays, dates, `null`, and `undefined`. A patch that supplies a
+new object where no plain object exists must provide any fields needed by the row at that location.
+Merge visits own enumerable string keys and skips `__proto__`, `constructor`, and `prototype` during traversal.
+Cyclic merges are outside the contract. The result uses the same snapshot, index validation, history and
+notification path as a shallow update.
 `flush` runs the installed Objwalk `flush` against an independent current snapshot: it deletes own properties,
 processes path arrays in order, skips holes, and treats empty paths, empty arrays and missing/nullish/primitive
 parents as data no-ops. It creates no containers and retains empty parents. Array deletion leaves a hole without

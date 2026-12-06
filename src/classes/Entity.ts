@@ -1,12 +1,14 @@
-import { extract, flush, is, pick, set, type ExtractMapping } from 'objwalk'
+import { extract, flush, is, merge, pick, set, type ExtractMapping } from 'objwalk'
 import { assertMutationPath } from '../helpers/assertMutationPath'
 import { isFieldPath } from '../helpers/isFieldPath'
 import { belongsTo } from '../helpers/belongsTo'
 import { prepareRowChange } from '../helpers/prepareRowChange'
 import { snapshot } from '../helpers/snapshot'
-import { type BelongsToOptions, type State } from '../types'
+import { type BelongsToOptions, type DeepPatch, type DeepUpdateOptions, type State } from '../types'
 
-type EntityChange<Row> = { readonly next: Row; readonly history: boolean } | { readonly patch: Partial<Row> }
+type EntityChange<Row> =
+  | { readonly next: Row; readonly history: boolean }
+  | { readonly patch: Partial<Row> | DeepPatch<Row>; readonly deep?: boolean }
 export type PreparedChange<Row> = { readonly current: Row; apply(): void }
 
 export class Entity<Row extends object> implements State<Row> {
@@ -52,7 +54,7 @@ export class Entity<Row extends object> implements State<Row> {
     if (change === 'rollback') {
       next = this._previousSnapshot
     } else if ('patch' in change) {
-      const { patch } = change
+      const { patch, deep } = change
       const { _id } = patch as { _id?: unknown }
 
       for (const key of Object.keys(patch)) {
@@ -64,7 +66,11 @@ export class Entity<Row extends object> implements State<Row> {
           assertMutationPath(key)
         }
       }
-      next = { ...this._currentSnapshot, ...patch }
+      if (deep === true) {
+        next = merge(this._current, patch)
+      } else {
+        next = { ...this._currentSnapshot, ...patch }
+      }
       history = true
     } else {
       next = change.next
@@ -115,8 +121,8 @@ export class Entity<Row extends object> implements State<Row> {
     return this._apply(this.prepareSet(path, value))
   }
 
-  update(patch: Partial<Row>): Row {
-    return this._apply(this.prepare({ patch }))
+  update(patch: Partial<Row> | DeepPatch<Row>, { deep }: Partial<DeepUpdateOptions> = {}): Row {
+    return this._apply(this.prepare({ patch, deep }))
   }
 
   flush(path: string | string[]): Row {
@@ -162,7 +168,7 @@ export class Entity<Row extends object> implements State<Row> {
       metadata._previous = { get: () => this._previous }
       metadata.collection = { get: () => this._collection }
       metadata.set = { value: (path: string, value: unknown) => this.set(path, value) }
-      metadata.update = { value: (patch: Partial<Row>) => this.update(patch) }
+      metadata.update = { value: this.update.bind(this) }
       metadata.flush = { value: (path: string | string[]) => this.flush(path) }
 
       for (const key of Reflect.ownKeys(descriptors)) {

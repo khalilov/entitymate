@@ -9,9 +9,27 @@ export type EntityItem<Row, Behavior = {}> = { readonly collection: object | und
     ? {}
     : { normalize(mapping: ExtractMapping): Record<string, unknown> })
 
+export type DeepPatch<Value> = Value extends
+  | readonly unknown[]
+  | Date
+  | RegExp
+  | Error
+  | ReadonlyMap<unknown, unknown>
+  | ReadonlySet<unknown>
+  | ArrayBuffer
+  | SharedArrayBuffer
+  | ArrayBufferView
+  ? Value
+  : Value extends object
+    ? { [Key in keyof Value]?: DeepPatch<Value[Key]> }
+    : Value
+
+export type DeepUpdateOptions = { readonly deep: true }
+
 export interface EntityMutations<Row> {
   set<Path extends string>(path: Path, value: NoInfer<PathValue<Row, Path>>): this
   update(patch: Partial<Row>): this
+  update(patch: DeepPatch<Row>, options: DeepUpdateOptions): this
   flush(path: string | string[]): this
 }
 
@@ -136,6 +154,7 @@ export interface CollectionOperations<
   add(row: Row): Item
   upsert(row: Row): Item
   update(id: string, patch: Partial<Row>): Item
+  update(id: string, patch: DeepPatch<Row>, options: DeepUpdateOptions): Item
   update<Path extends string>(id: string, path: Path, value: NoInfer<PathValue<Row, Path>>): Item
   rollback(id: string): Item | undefined
   remove(id: string): Item | undefined

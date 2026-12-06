@@ -8,6 +8,8 @@ import {
   type CollectionContract,
   type CollectionDefinition,
   type CollectionItem,
+  type DeepPatch,
+  type DeepUpdateOptions,
   type Identified,
   type Index,
   type Indexes,
@@ -349,12 +351,13 @@ export class Collection<
   }
 
   update(id: string, patch: Partial<Row>): CollectionItem<Row, Behavior>
+  update(id: string, patch: DeepPatch<Row>, options: DeepUpdateOptions): CollectionItem<Row, Behavior>
   update<Path extends string>(
     id: string,
     path: Path,
     value: NoInfer<PathValue<Row, Path>>
   ): CollectionItem<Row, Behavior>
-  update(id: string, patch: Partial<Row> | string, value?: unknown) {
+  update(id: string, patch: Partial<Row> | DeepPatch<Row> | string, value?: unknown) {
     const entry = this._entries.get(id)
 
     this._ensureWritable()
@@ -363,6 +366,10 @@ export class Collection<
 
       if (typeof patch === 'string') {
         return this._applyUpdate(entry, entity.prepareSet(patch, value))
+      }
+
+      if (typeof value === 'object' && value !== null && 'deep' in value && value.deep === true) {
+        return this._applyUpdate(entry, entity.prepare({ patch, deep: true }))
       }
 
       return this._applyUpdate(entry, entity.prepare({ patch }))

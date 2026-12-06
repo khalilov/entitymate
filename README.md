@@ -85,7 +85,7 @@ membership and order while retaining matching instances. Use `reorder(ids)` with
 change only the order. Group views follow the new order and rollback history stays available. `remove` removes one
 record and `clear` empties the collection.
 
-`update` applies a shallow patch and updates the indexes. `rollback` undoes one successful update or upsert. Both keep
+`update` applies a patch and updates the indexes. `rollback` undoes one successful update or upsert. Both keep
 the instance alive. The record exposes three snapshots:
 
 - `_raw` holds the data captured when the entity was created (on insertion for plain rows).
@@ -101,7 +101,8 @@ or `-1`.
 
 `update(id, patch)` applies a shallow patch to several fields in one operation.
 Use `update(id, 'details.categoryId', 'garden')` to change a single nested field. The path form preserves siblings and
-creates missing objects or arrays. Either form creates one rollback step.
+creates missing objects or arrays. Use `update(id, patch, { deep: true })` to update several nested fields
+in one call while preserving omitted fields. Each form creates one rollback step.
 
 ## Change an entity directly
 
@@ -114,12 +115,17 @@ const item = entity({ count: 1, meta: { label: 'old', temporary: true } })
 
 item.set('meta.label', 'new') // Changes one path; preserves siblings.
 item.update({ count: 2 }) // Shallow patch.
+item.update({ meta: { label: 'ready' } }, { deep: true }) // Preserves meta.temporary.
 item.flush('meta.temporary') // Deletes a property, rather than assigning undefined.
 item.set('count', 3).flush(['meta.label', 'meta.temporary']) // Returns the same entity.
 ```
 
 `set(path, value)` follows collection path-update rules, including strict parent validation and typed values.
-`update(patch)` applies a shallow patch. `flush(path)` accepts one string or a string array and uses Objwalk
+`update(patch)` replaces the supplied top-level fields. With `{ deep: true }`, matching plain objects merge
+recursively, omitted fields are preserved, and other values replace the old value. For example, an empty
+array clears the field and an explicit `undefined` assigns `undefined`. Use `flush` to delete a field.
+
+`flush(path)` accepts one string or a string array and uses Objwalk
 `flush`: own properties only, missing/empty paths leave data unchanged, empty parents remain, and deleting an
 array slot leaves a hole without changing its length. Sparse path arrays skip holes.
 

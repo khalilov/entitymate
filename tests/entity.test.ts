@@ -26,6 +26,17 @@ describe('entity mutations', () => {
     expect(Object.keys(item)).toEqual(['count', 'meta', 'timing'])
   })
 
+  it('merges nested standalone fields and replaces arrays and explicit values', () => {
+    const row: { meta: { wander: { current: number; limit: number }; path: number[]; label?: string } } = {
+      meta: { wander: { current: 3, limit: 5 }, path: [1, 2], label: 'old' },
+    }
+    const item = entity(row)
+
+    expect(item.update({ meta: { wander: { current: 0 }, path: [], label: undefined } }, { deep: true })).toBe(item)
+    expect(item.meta).toStrictEqual({ wander: { current: 0, limit: 5 }, path: [], label: undefined })
+    expect(item._previous?.meta).toEqual({ wander: { current: 3, limit: 5 }, path: [1, 2], label: 'old' })
+  })
+
   it('matches objwalk.flush for deletion, sparse paths, missing parents and array holes', () => {
     const data = {
       meta: { value: undefined, keep: 2, empty: { remove: 1 } },
@@ -77,9 +88,11 @@ describe('entity mutations', () => {
     })
     expect(() => item.set('meta.code', 'default')).toThrow('Duplicate index key')
     expect(() => item.update({ meta: {} })).toThrow('Duplicate index key')
+    expect(() => item.update({ meta: { code: 'default' }, rank: 3 }, { deep: true })).toThrow('Duplicate index key')
     expect(() => item.flush(['meta.note', 'meta.code'])).toThrow('Duplicate index key')
     expect(notifications).toBe(0)
     expect(item._previous).toBeUndefined()
+    expect(item.rank).toBe(1)
     expect(item.meta).toEqual({ code: 'a', note: 'keep' })
     expect(records.getBy('code', 'a')).toBe(item)
     records.remove('b')

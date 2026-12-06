@@ -60,6 +60,15 @@ products.require('drill').caption.toUpperCase()
 products.getBy('sku', 'drill')?.category?.name.toUpperCase()
 products.getBy('details.category.id', 'tools').findBy('details.brand', 'Makita')
 products.getBy('brand', 'Makita')
+products.update('drill', { details: { category: { id: 'tools' } } }, { deep: true }).caption.toUpperCase()
+products
+  .require('drill')
+  .update({ details: { category: { id: 'tools' } } }, { deep: true })
+  .caption.toUpperCase()
+// @ts-expect-error Deep patches still check nested value types.
+products.update('drill', { details: { category: { id: 1 } } }, { deep: true })
+// @ts-expect-error Shallow patches require the full nested object.
+products.require('drill').update({ details: { category: { id: 'tools' } } })
 products.update('drill', 'details.category.id', 'tools')
 // @ts-expect-error Category ID is a string.
 products.update('drill', 'details.category.id', 1)
