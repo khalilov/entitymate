@@ -96,7 +96,12 @@ export interface MapOrderOptions<Item> extends SortByOptions<Item> {
 
 export type CachedMapOptions<Item> = SortByOptions<Item> & ResultCacheOptions
 
-export interface View<Item> extends Iterable<Item> {
+export type SortDirection = 'asc' | 'desc'
+export type FieldCriteria<Value> = Readonly<Record<string, Value>>
+
+export type FieldQuery<Value> = [path: string, value: Value] | [criteria: FieldCriteria<Value>]
+
+export interface View<Item, Context = {}, Getters = {}> extends Iterable<Item> {
   readonly rows: readonly Item[]
   readonly ids: readonly string[]
   readonly total: number
@@ -108,9 +113,12 @@ export interface View<Item> extends Iterable<Item> {
   ): readonly Result[]
   sort(compare: (left: Item, right: Item) => number): Item[]
   sort(compare: (left: Item, right: Item) => number, options: ResultCacheOptions): readonly Item[]
+  sortBy(...query: FieldQuery<SortDirection>): CollectionView<Item, Context, Getters>
+  filter(predicate: (item: Item) => boolean): CollectionView<Item, Context, Getters>
+  filterBy(...query: FieldQuery<unknown>): CollectionView<Item, Context, Getters>
   find(predicate: (item: Item) => boolean): Item | undefined
-  findBy(path: string, value: unknown): Item | undefined
-  matchBy(path: string, pattern: RegExp): Item[]
+  findBy(...query: FieldQuery<unknown>): Item | undefined
+  matchBy(...query: FieldQuery<RegExp>): CollectionView<Item, Context, Getters>
 }
 
 export interface Source {
@@ -134,8 +142,10 @@ export interface CollectionOperations<
   Config,
   Args extends unknown[],
   Meta,
+  Context = {},
+  Getters = {},
 >
-  extends View<Item>, Source {
+  extends View<Item, Context, Getters>, Source {
   readonly relations: Links
   readonly config: Config
   readonly meta: Meta
@@ -150,7 +160,9 @@ export interface CollectionOperations<
   getBy<IndexKeyName extends keyof Definitions & string>(
     key: IndexKeyName,
     value: IndexKey<Row, IndexKeyName, Definitions[IndexKeyName]>
-  ): Definitions[IndexKeyName] extends { readonly unique: true } ? Item | undefined : View<Item>
+  ): Definitions[IndexKeyName] extends { readonly unique: true }
+    ? Item | undefined
+    : CollectionView<Item, Context, Getters>
   add(row: Row): Item
   upsert(row: Row): Item
   update(id: string, patch: Partial<Row>): Item
@@ -178,6 +190,16 @@ type GetterValues<Getters> = {
   readonly [Name in keyof Getters]: Getters[Name] extends () => infer Value ? Value : never
 }
 
+export type ViewContext<Links, Config, Meta> = {
+  readonly relations: Links
+  readonly config: Config
+  readonly meta: Meta
+}
+
+export type CollectionView<Item, Context = {}, Getters = {}> = View<Item, Context, Getters> &
+  Context &
+  GetterValues<Getters>
+
 export type CollectionContract<
   Row extends object,
   Definitions extends Indexes<Row> = {},
@@ -188,7 +210,17 @@ export type CollectionContract<
   Behavior extends object = {},
   Meta = undefined,
   Getters extends object = {},
-> = CollectionOperations<Row, CollectionItem<Row, Behavior>, Definitions, Links, Config, Args, Meta> &
+> = CollectionOperations<
+  Row,
+  CollectionItem<Row, Behavior>,
+  Definitions,
+  Links,
+  Config,
+  Args,
+  Meta,
+  ViewContext<Links, Config, Meta>,
+  Getters
+> &
   Methods &
   GetterValues<Getters>
 
@@ -226,7 +258,7 @@ export type CollectionDefinition<
   readonly derive?: (relations: Links) => readonly Identified<Row>[]
   readonly getters?: Getters &
     NoInfer<Getters[keyof Getters] extends Function ? unknown : never> &
-    ThisType<CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta, Getters>>
+    ThisType<CollectionView<CollectionItem<Row, Behavior>, ViewContext<Links, Config, Meta>, Getters>>
   readonly methods?: Methods &
     NoInfer<Methods extends Function ? never : unknown> &
     ThisType<CollectionContract<Row, Definitions, Links, Config, Methods, Args, Behavior, Meta, Getters>>

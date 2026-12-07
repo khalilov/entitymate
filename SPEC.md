@@ -16,9 +16,11 @@ Movement command FIFOs, render queues, and snapshot buffers have their own order
 
 `collection(rows, definition)` accepts `cacheBy`, `relations`, `config`, `meta`, `load`, `derive`,
 `getters`, `methods`, and `entity`. In the mutual form, `getters` contains zero-argument functions installed
-as readonly non-enumerable accessor properties, and `methods` is an ordinary object. Their `this` is the
-actual collection, with full item behavior on lookups and native Views. Getters may read other getters
-and methods. String and symbol getter keys are supported; collisions with built-ins or methods throw.
+as readonly non-enumerable accessor properties on the collection and its Views. A getter's `this` has the
+current View's read operations, other getters, and the owner's `config`, `meta`, and `relations`. Collection-only
+operations and custom methods are outside the getter's typed receiver. Custom `methods` use the full collection
+as `this`. Both retain full item behavior. String and symbol getter keys are supported. Collisions with
+built-ins or methods throw.
 
 `entity: context => behavior` returns ordinary per-record behavior. Its contextual `this.collection`
 includes collection methods, computed getter values, exact indexes, relations, config, metadata and load arguments.
@@ -149,7 +151,19 @@ In `cacheBy`, use a property path for a field index. `{}` creates a grouped inde
 
 `getBy(key, value)` takes a declared path or selector name and a value of the corresponding type. A unique index returns a record or `undefined`. A grouped index returns a live read-only view in collection order. An empty group supports the same interface. Indexes use `Map` equality, so numbers and strings are distinct keys. They skip `null` and `undefined`.
 
-`find`, `findBy`, and `matchBy` work on collections and groups. `findBy` returns the first exact match, and `matchBy` returns every regular-expression match. Indexing and search support nested property paths and explicit array indices. Input arrays and index definitions use `each` with `shallow: true` and `metadata: false`. `getBy` looks up the group in the index. Searches within a group scan only that group's records.
+`find`, `findBy`, `filter`, `filterBy`, `matchBy`, and `sortBy` work on collections and Views.
+`find` and `filter` accept an item predicate. Each `*By` method accepts a path and value or an object keyed
+by paths. Paths support nested fields and explicit array indices. `findBy` and `filterBy` use `Object.is`
+on resolved values. `matchBy` tests string values and starts each regular-expression test at index zero.
+Search criteria combine with AND. Empty criteria match no records.
+
+`find` and `findBy` return the first match or `undefined`. `filter`, `filterBy`, `matchBy`, and `sortBy`
+return live read-only Views of the same entities. Filtering preserves source order. `sortBy` follows object
+key enumeration order for priority and uses the same value comparison as ordered traversal. Empty sort
+criteria preserve source order. A View lazily computes its selection and reuses it until its source rows
+reference changes. A filter that closes over external state needs a new View when that state changes.
+Views keep the owner context and getter definitions. Entity ownership, indexes, and history stay on the
+original collection. Grouped `getBy` uses its index, and selection methods on the result work within the group.
 
 ## Relations, loading, and subscriptions
 

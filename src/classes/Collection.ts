@@ -5,11 +5,12 @@ import { createView } from '../helpers/createView'
 import { snapshot } from '../helpers/snapshot'
 import {
   type CachedMapOptions,
-  type CollectionContract,
+  type CollectionOperations,
   type CollectionDefinition,
   type CollectionItem,
   type DeepPatch,
   type DeepUpdateOptions,
+  type FieldQuery,
   type Identified,
   type Index,
   type Indexes,
@@ -21,6 +22,7 @@ import {
   type Relations,
   type ResultCacheOptions,
   type SortByOptions,
+  type SortDirection,
   type Source,
 } from '../types'
 
@@ -42,7 +44,7 @@ export class Collection<
   Behavior extends object = {},
   Meta = undefined,
   Getters extends object = {},
-> implements CollectionContract<Row, Definitions, Links, Config, {}, Args, Behavior, Meta> {
+> implements CollectionOperations<Row, CollectionItem<Row, Behavior>, Definitions, Links, Config, Args, Meta> {
   readonly relations: Links
   readonly config: Config
   readonly meta: Meta
@@ -72,7 +74,8 @@ export class Collection<
   private readonly _unique = new Set<string>()
   private readonly _subscriptions: (() => void)[] = []
   private readonly _listeners = new Set<() => void>()
-  private readonly _view = createView(() => this.rows)
+  private readonly _view: View<CollectionItem<Row, Behavior>>
+  private readonly _viewDescriptors: PropertyDescriptorMap
   private _entries = new Map<string, Entry<Row, Behavior>>()
   private _buckets: Buckets<Row, Behavior> = new Map()
   private _sequence = 0
@@ -100,6 +103,11 @@ export class Collection<
     this._ready = load === undefined || rows.length > 0
     this._dirty = derive !== undefined
     this._definitions = []
+    this._viewDescriptors = {
+      relations: { value: this.relations },
+      config: { value: this.config },
+      meta: { value: this.meta },
+    }
 
     each(
       definitions,
@@ -130,8 +138,10 @@ export class Collection<
         throw new TypeError(`Collection getter conflicts with property ${String(key)}`)
       }
       Object.defineProperty(this, key, { get })
+      Reflect.set(this._viewDescriptors, key, { get })
     }
 
+    this._view = createView(() => this.rows, this._viewDescriptors)
     if (derive === undefined) {
       this._replace(rows)
     } else {
@@ -213,16 +223,28 @@ export class Collection<
     return options === undefined ? this._view.sort(callback) : this._view.sort(callback, options)
   }
 
+  sortBy(...query: FieldQuery<SortDirection>) {
+    return this._view.sortBy(...query)
+  }
+
+  filter(predicate: (item: CollectionItem<Row, Behavior>) => boolean) {
+    return this._view.filter(predicate)
+  }
+
+  filterBy(...query: FieldQuery<unknown>) {
+    return this._view.filterBy(...query)
+  }
+
   find(predicate: (item: CollectionItem<Row, Behavior>) => boolean) {
-    return this.rows.find(predicate)
+    return this._view.find(predicate)
   }
 
-  findBy(path: string, value: unknown) {
-    return this._view.findBy(path, value)
+  findBy(...query: FieldQuery<unknown>) {
+    return this._view.findBy(...query)
   }
 
-  matchBy(path: string, pattern: RegExp) {
-    return this._view.matchBy(path, pattern)
+  matchBy(...query: FieldQuery<RegExp>) {
+    return this._view.matchBy(...query)
   }
 
   subscribe(listener: () => void) {
@@ -316,7 +338,7 @@ export class Collection<
       }
 
       return cached
-    })
+    }, this._viewDescriptors)
   }
 
   add(row: Row) {

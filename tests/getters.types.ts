@@ -8,7 +8,7 @@ const objects = collection([{ id: 'a', meta: { status: 'composed' } }], {
   load: async (scope: string) => [{ id: scope, meta: { status: 'composed' } }],
   getters: {
     restricted() {
-      return this.getBy('meta.status', 'composed')
+      return this.filterBy('meta.status', 'composed')
     },
     active() {
       return this.rows.filter((item) => item.isActive)
@@ -90,6 +90,19 @@ objects.restricted()
 // @ts-expect-error Unknown collection method.
 objects.unknown()
 void [active, restricted, label, wrong, wrongId]
+
+const selected = objects.restricted.sortBy('meta.status', 'asc').filterBy({ id: 'a' })
+selected.restricted.matchBy({ 'meta.status': /^composed$/ }).rows[0].release()
+selected.meta.prefix.toUpperCase()
+selected.findBy({ id: 'a', 'meta.status': 'composed' })?.release()
+// @ts-expect-error Selection getter results preserve their element type.
+selected.restricted.rows[0].unknown
+// @ts-expect-error Views expose read operations.
+selected.remove('a')
+// @ts-expect-error Sort directions are constrained.
+selected.sortBy({ id: 'descending' })
+// @ts-expect-error Match criteria are regular expressions.
+selected.matchBy({ id: 'a' })
 
 const onlyGetters = collection([{ id: 'a' }], {
   getters: {

@@ -1,11 +1,15 @@
-import { type SortByOptions } from '../types'
+import { type SortDirection } from '../types'
 
-export const sortRowsBy = <Item>(rows: readonly Item[], sortBy: SortByOptions<Item>['sortBy']): readonly Item[] => {
+export const sortRowsBy = <Item, Field>(
+  rows: readonly Item[],
+  sortBy: readonly (readonly [Field, SortDirection])[] | undefined,
+  read: (item: Item, field: Field) => unknown
+): readonly Item[] => {
   if (sortBy !== undefined && sortBy.length > 0) {
     return [...rows].sort((left, right) => {
       for (const [field, direction] of sortBy) {
-        const { [field]: leftValue } = left
-        const { [field]: rightValue } = right
+        const leftValue = read(left, field)
+        const rightValue = read(right, field)
         const first = leftValue instanceof Date ? leftValue.getTime() : leftValue
         const second = rightValue instanceof Date ? rightValue.getTime() : rightValue
         const firstPresent =

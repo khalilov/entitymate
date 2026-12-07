@@ -3,7 +3,7 @@ import { collection } from '../src'
 export const gameObjects = collection([{ id: 'a', meta: { status: 'composed' } }], {
   getters: {
     restricted() {
-      return this.getBy('meta.status', 'composed')
+      return this.filterBy('meta.status', 'composed')
     },
   },
   cacheBy: { id: { unique: true }, 'meta.status': {} },

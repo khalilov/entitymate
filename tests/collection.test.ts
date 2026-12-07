@@ -349,7 +349,7 @@ describe('collection', () => {
 
     expect(drill).toBe(rows[0])
     expect(tools.findBy('details.brand', 'Makita')).toBe(drill)
-    expect(tools.matchBy('details.brand', /mak/i)).toEqual([drill])
+    expect(tools.matchBy('details.brand', /mak/i).rows).toEqual([drill])
     products.update('a', { details: { category: 'garden', brand: 'Makita' } })
     expect(tools.rows.map(({ _id }) => _id)).toEqual(['b'])
     expect(garden.rows).toEqual([drill])

@@ -2,6 +2,51 @@ import { describe, expect, it } from 'vitest'
 import { collection, entity } from '../src'
 
 describe('collection definition', () => {
+  it('keeps selection chains live and evaluates custom getters against the selected rows', () => {
+    const objects = collection(
+      [
+        { id: 'b', group: 'crew', meta: { rank: 1, label: 'Scout B' }, deleted: false },
+        { id: 'a', group: 'crew', meta: { rank: 1, label: 'Scout A' }, deleted: true },
+        { id: 'c', group: 'other', meta: { rank: 0, label: 'Pilot' }, deleted: false },
+      ],
+      {
+        cacheBy: { group: {} },
+        meta: { prefix: 'Scout' },
+        getters: {
+          sorted() {
+            return this.sortBy({ 'meta.rank': 'asc', id: 'asc' })
+          },
+          label() {
+            return `${this.meta.prefix}: ${this.ids.join(',')}`
+          },
+        },
+        entity: ({ row }) => ({
+          get label() {
+            return row.meta.label
+          },
+        }),
+      }
+    )
+    const crew = objects.getBy('group', 'crew')
+    const residents = crew.sorted.sortBy('id', 'desc').filterBy({ deleted: false, group: 'crew' })
+    const scouts = crew.matchBy({ label: /^Scout/g, id: /^[ab]$/ }).filter(({ meta }) => meta.rank === 1)
+
+    expect(objects.sorted.ids).toEqual(['c', 'a', 'b'])
+    expect(crew.sorted.ids).toEqual(['a', 'b'])
+    expect(residents.label).toBe('Scout: b')
+    expect(residents.sorted.ids).toEqual(['b'])
+    expect(residents.findBy({ 'meta.rank': 1, deleted: false })).toBe(objects.require('b'))
+    expect(residents.rows[0].collection).toBe(objects)
+    expect(scouts.ids).toEqual(['b', 'a'])
+    expect(crew.findBy({})).toBeUndefined()
+    expect(crew.filterBy({}).ids).toEqual([])
+    expect(crew.matchBy({}).ids).toEqual([])
+
+    objects.require('a').set('deleted', false)
+    expect(residents.ids).toEqual(['b', 'a'])
+    expect(residents.sorted.ids).toEqual(['a', 'b'])
+  })
+
   it('installs descriptors on the same collection before entity factories and keeps Views live', () => {
     const row = { id: 'a', meta: { status: 'composed' } }
     const entityOwners: unknown[] = []
@@ -10,7 +55,7 @@ describe('collection definition', () => {
       getters: {
         restricted() {
           getterCalls += 1
-          return this.getBy('meta.status', 'composed')
+          return this.filterBy('meta.status', 'composed')
         },
       },
       cacheBy: { 'meta.status': {} },
@@ -154,7 +199,7 @@ describe('collection definition', () => {
         restricted() {
           getterCalls += 1
 
-          return this.getBy('meta.status', 'composed')
+          return this.filterBy('meta.status', 'composed')
         },
         active() {
           return this.rows.filter((item) => item.isActive)

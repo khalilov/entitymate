@@ -6,6 +6,7 @@ export {
   type CollectionDefinition,
   type CollectionItem,
   type CollectionContext,
+  type CollectionView,
   type DeepPatch,
   type DeepUpdateOptions,
   type EntityContext,
@@ -15,6 +16,7 @@ export {
   type Identified,
   type ResultCacheOptions,
   type SortByOptions,
+  type SortDirection,
   type State,
   type View,
 } from './types'

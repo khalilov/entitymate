@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0]
+
+### Added
+
+- Chainable `sortBy`, `filter`, and `filterBy` on collections and Views. Field-based searches accept multiple path criteria. Grouped and derived selections expose the owner's custom getters over the selected rows.
+
+### Changed
+
+- **Breaking:** `matchBy` returns a live View in both forms. Read `.rows` for the readonly array.
+- **Breaking:** getter definitions use the View read API and owner context. Migrate grouped lookups inside getters from `getBy` to `filterBy` when selecting from the current rows.
+
 ## [0.11.0]
 
 ### Added

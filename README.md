@@ -43,18 +43,33 @@ sets `_id` on the original object. Save it alongside `_current` if you need the 
 
 ## Index and search
 
-| Operation                                 | Result                                                                                     |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `get(id)` / `require(id)`                 | One record by `_id`. `get` returns `undefined` on a miss, while `require` throws.          |
-| `getBy(key, value)` on a unique index     | One record or `undefined`.                                                                 |
-| `getBy(key, value)` on a grouped index    | A live, read-only view in collection order, including an empty view on a miss.             |
-| `find(predicate)` / `findBy(path, value)` | The first match in a collection or group.                                                  |
-| `each((item, id, index) => …)`            | Visits each live entity with its `_id` and zero-based position in the collection or group. |
-| `map((item, id, index) => …)`             | An array of callback results in collection or group order.                                 |
-| `sort(compare)`                           | A new array of live entities in comparator order.                                          |
-| `ids`                                     | A frozen array of `_id` values in collection or group order.                               |
-| `normalize(path, mapping)`                | A dictionary of `extract` projections keyed by the string value at `path`.                 |
-| `matchBy(path, regexp)`                   | All records whose string field matches the expression.                                     |
+| Operation                                                            | Result                                                                                     |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `get(id)` / `require(id)`                                            | One record by `_id`. `get` returns `undefined` on a miss, while `require` throws.          |
+| `getBy(key, value)` on a unique index                                | One record or `undefined`.                                                                 |
+| `getBy(key, value)` on a grouped index                               | A live, read-only view in collection order, including an empty view on a miss.             |
+| `find(predicate)` / `findBy(path, value)` / `findBy(criteria)`       | The first match in a collection or group.                                                  |
+| `each((item, id, index) => …)`                                       | Visits each live entity with its `_id` and zero-based position in the collection or group. |
+| `map((item, id, index) => …)`                                        | An array of callback results in collection or group order.                                 |
+| `sort(compare)`                                                      | A new array of live entities in comparator order.                                          |
+| `ids`                                                                | A frozen array of `_id` values in collection or group order.                               |
+| `normalize(path, mapping)`                                           | A dictionary of `extract` projections keyed by the string value at `path`.                 |
+| `sortBy(path, direction)` / `sortBy(criteria)`                       | A live view ordered by field paths.                                                        |
+| `filter(predicate)` / `filterBy(path, value)` / `filterBy(criteria)` | A live view of matching records.                                                           |
+| `matchBy(path, regexp)` / `matchBy(criteria)`                        | A live view of records whose string fields match the expressions.                          |
+
+Selection methods compose on collections and views:
+
+```ts
+products
+  .sortBy({ 'details.categoryId': 'asc', sku: 'asc' })
+  .filterBy({ 'details.categoryId': 'tools' })
+  .matchBy('sku', /^drill/).ids
+```
+
+Search criteria combine with AND. Use `.rows` on a selection when you need its readonly array.
+A retained selection follows tracked updates to its source rows. Recreate it when values captured by its
+predicate change independently of the source.
 
 Pass `{ sortBy: [['createdAt', 'asc'], ['name', 'desc']] }` to `map` or `each` to order the traversal by item fields.
 The callback index follows that order.
@@ -211,10 +226,10 @@ const gameObjects = collection([{ id: 'a', meta: { status: 'composed' } }], {
   cacheBy: { 'meta.status': {} },
   getters: {
     restricted() {
-      return this.getBy('meta.status', 'composed')
+      return this.filterBy('meta.status', 'composed')
     },
     active() {
-      return this.rows.filter((item) => item.isActive)
+      return this.filter((item) => item.isActive)
     },
   },
   methods: {
@@ -243,15 +258,18 @@ const restricted = gameObjects.restricted
 restricted.rows[0].isRestricted // true: View items retain their behavior
 gameObjects.require('a').releasePeers()
 restricted.ids // []: the same native, live View
-gameObjects.active[0].isActive // true
+gameObjects.active.rows[0].isActive // true
 
 type GameObjects = typeof gameObjects
 type GameObject = GameObjects['rows'][number]
 ```
 
 Functions in `getters` become readonly, non-enumerable accessor properties; they receive no arguments and
-run with the actual collection as `this`. `methods` functions use that same owner. Both can call item behavior,
-other methods and computed getters. Their native Views keep the full item behavior type.
+run against the collection or view where you read them. In a getter, `this` exposes the current rows,
+selection methods, other getters, and the owner's `relations`, `config`, and `meta`.
+Use `this.filterBy(...)` in a getter that used a grouped `this.getBy(...)` to scope the result to the current rows.
+Custom `methods` run on the collection and retain the full owner contract. View items keep their original
+owner and behavior.
 Declare `getters` and `methods` before `entity` for inference; use method syntax rather than arrows when using `this`.
 No handwritten extension interfaces, item types, explicit generic arguments, or casts are needed.
 Annotate scalar return types such as `: boolean` at recursive getter boundaries, as above.
